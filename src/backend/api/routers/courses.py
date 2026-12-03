@@ -6,6 +6,7 @@ from urllib.parse import quote
 from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Query, status
+from fastapi.responses import JSONResponse
 
 from backend.api.access import course_access
 from backend.api.dependencies import (
@@ -13,20 +14,25 @@ from backend.api.dependencies import (
     Connection,
     CurrentUser,
     check_is_teacher_or_admin,
+    resolve_course_role,
 )
 from backend.api.errors import PROTECTED_ERRORS
 from backend.api.security import secret_digest
 from backend.db import invitations, methods
 from backend.schemas.api import (
+    AlreadyMemberErrorResponse,
     CourseCreatedResponse,
     CourseCreateRequest,
+    CourseDataResponse,
     CourseItem,
     CourseMemberResponse,
+    ErrorResponse,
 )
 from backend.schemas.data import (
     DisciplineCreateRequest,
     DisciplineResponse,
     DisciplineUpdateRequest,
+    generate_invite_code,
 )
 from backend.schemas.identity import (
     InvitationAcceptance,
@@ -43,12 +49,24 @@ async def get_courses(user: CurrentUser, conn: Connection) -> list[dict[str, Any
     return await methods.get_user_disciplines(conn, user["id"], active_only=True)
 
 
-@router.get("/get_course_data", response_model=DisciplineResponse)
+@router.get("/get_course_data", response_model=CourseDataResponse)
 async def get_course_data(
     course_id: UUID = Query(...), user: AuthUser = None, conn: Connection = None
-):
-    course, _, _ = await course_access(conn, user, course_id)
-    return course
+) -> dict[str, Any]:
+    course, _, member = await course_access(conn, user, course_id)
+    role = await resolve_course_role(
+        conn,
+        user["id"],
+        course_id,
+        course=course,
+        members=[member] if member else [],
+    )
+    can_see_invite = bool(user.get("is_admin")) or role in ("owner", "teacher")
+    return {
+        **course,
+        "role": role,
+        "invite_code": course["invite_code"] if can_see_invite else None,
+    }
 
 
 @router.post(
@@ -75,14 +93,22 @@ async def create_course(
             )
     import psycopg
 
-    try:
-        return await methods.create_discipline(
-            conn, DisciplineCreateRequest(**data.model_dump())
-        )
-    except psycopg.errors.UniqueViolation as exc:
-        raise HTTPException(
-            409, "Код курса уже существует; используйте другой или не указывайте его"
-        ) from exc
+    payload_data = data.model_dump()
+    for _ in range(10):
+        try:
+            async with conn.transaction():
+                return await methods.create_discipline(
+                    conn,
+                    DisciplineCreateRequest(
+                        **payload_data, invite_code=generate_invite_code()
+                    ),
+                )
+        except psycopg.errors.UniqueViolation:
+            continue
+    raise HTTPException(
+        status_code=500,
+        detail="Не удалось сгенерировать уникальный код курса, повторите попытку",
+    )
 
 
 @router.patch("/update_course", response_model=DisciplineResponse)
@@ -155,7 +181,17 @@ async def create_invitation(data: InvitationCreate, user: AuthUser, conn: Connec
     }
 
 
-@router.post("/accept_invitation", response_model=InvitationAcceptance)
+@router.post(
+    "/accept_invitation",
+    response_model=InvitationAcceptance,
+    responses={
+        403: {"model": ErrorResponse, "description": "Курс недоступен для записи"},
+        409: {
+            "model": AlreadyMemberErrorResponse,
+            "description": "Вы уже участник курса или приглашение исчерпано",
+        },
+    },
+)
 async def accept_invitation(
     user: AuthUser,
     conn: Connection,
@@ -163,14 +199,41 @@ async def accept_invitation(
 ):
     from backend.api.routers.auth import throttle
 
+    code = invite_code.strip()
+    if not code:
+        raise HTTPException(404, "Приглашение или код курса не найдены")
+
     await throttle("invite:" + str(user["id"]), 100)
     # Lock user before invitation, also used by exclusion to serialize membership changes.
     from backend.db.identity import lock_user
 
     await lock_user(conn, user["id"])
-    result, error = await invitations.accept(
-        conn, secret_digest(invite_code), user["id"]
-    )
+    result, error = await invitations.accept(conn, secret_digest(code), user["id"])
+    if error == "not_found":
+        result, error, course_id = await invitations.accept_course_code(
+            conn, code, user["id"]
+        )
+        if error == "already_member":
+            return JSONResponse(
+                status_code=409,
+                content={
+                    "detail": "Вы уже являетесь участником этого курса",
+                    "discipline_id": str(course_id),
+                },
+            )
+        if error == "course_unavailable":
+            raise HTTPException(
+                403,
+                "Запись на курс невозможна: курс не опубликован или находится в архиве",
+            )
+        if error:
+            raise HTTPException(404, "Приглашение или код курса не найдены")
+        return result
+    if error == "course_unavailable":
+        raise HTTPException(
+            403,
+            "Запись на курс невозможна: курс не опубликован или находится в архиве",
+        )
     if error:
         raise HTTPException(
             409 if error == "full" else 404,

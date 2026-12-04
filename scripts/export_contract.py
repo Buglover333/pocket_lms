@@ -45,12 +45,12 @@ def typename(s):
  if 'anyOf'in s:return ' / '.join(typename(x) for x in s['anyOf'])
  if s.get('type')=='array':return 'array<'+typename(s['items'])+'>'
  return s.get('format',s.get('type','object'))
-rows=['# HTTP-контракт Pocket LMS: локальная проверка 04.11.2026','',
+rows=['# HTTP-контракт Pocket LMS: локальная проверка','',
 'Сгенерировано из текущих моделей приложения. Примеры синтетические. `get_dashboard` отсутствует. Полные схемы — в openapi.json. Применённые решения аналитиков — в docs/API_REVIEW_2026-11-04.md.',
-'', 'Для всех защищённых запросов: `Authorization: Bearer <access_token>`. Публичные: `/auth`, `/register`, `/auth/reset_password`, `/app`; `/auth/refresh` использует HttpOnly cookie и обязательный X-Requested-With: PocketLMS. Остальные запросы требуют действующую сессию. Старые `/get_courses`, `/get_modules`, `/get_user_info` также требуют query `user_id`, совпадающий с токеном; это сохранённый контракт.',
-'', 'Публикация: PATCH update_material/update_assignment с is_published=true; GET только читает. Планировщик публикации пока отсутствует.',
-'', 'Сдачи: GET get_submissions принимает assignment_id и необязательный student_id; без student_id — свои. Чужого студента выбирает преподаватель его курса. Для просмотра сдачи с вложениями используется get_submission_data.',
-'', 'Профиль: GET get_user_info (query user_id совпадает с токеном); дублирующий get_settings удалён. PATCH update_settings принимает first_name, last_name, middle_name и avatar_id. DELETE delete_account проверяет текущий пароль, устанавливает is_active=false и отзывает все сессии. Email отображается, но не редактируется. Password_hash и права принимать через этот метод запрещено.',
+'', 'Для всех защищённых запросов: `Authorization: Bearer <access_token>`. Все эндпоинты API расположены под префиксом `/api`. Публичные: `/api/auth`, `/api/register`, `/api/auth/reset_password`, SPA-маршруты от корня `/`; `/api/auth/refresh` использует HttpOnly cookie и обязательный X-Requested-With: PocketLMS. Остальные запросы API требуют действующую сессию. `/api/get_courses`, `/api/get_modules`, `/api/get_user_info` также требуют query `user_id`, совпадающий с токеном; это сохранённый контракт.',
+'', 'Публикация: PATCH `/api/update_material`/`/api/update_assignment` с `is_published=true`; GET только читает. Планировщик публикации пока отсутствует.',
+'', 'Сдачи: GET `/api/get_submissions` принимает `assignment_id` и необязательный `student_id`; без `student_id` — свои. Чужого студента выбирает преподаватель его курса. Для просмотра сдачи с вложениями используется `/api/get_submission_data`.',
+'', 'Профиль: GET `/api/get_user_info` (query `user_id` совпадает с токеном); дублирующий `get_settings` удалён. PATCH `/api/update_settings` принимает `first_name`, `last_name`, `middle_name` и `avatar_id`. DELETE `/api/delete_account` проверяет текущий пароль, устанавливает `is_active=false` и отзывает все сессии. Email отображается, но не редактируется. `password_hash` и права принимать через этот метод запрещено.',
 '', '## Сводный список','', '| Метод | Путь | Назначение |','|---|---|---|']
 plain=[]
 names={}
@@ -62,7 +62,7 @@ for line in (root/'API_DESCRIPTION.md').read_text(encoding='utf-8').splitlines()
 for path,ops in spec['paths'].items():
  for verb,op in ops.items():
   if verb not in ('get','post','patch','delete','put'):continue
-  summary=op.get('summary','');rows.append(f'| {verb.upper()} | `{path}` | {summary} |');plain.append(f'{verb.upper()} {path} — {names.get((verb.upper(),path),summary)}')
+  summary=op.get('summary','');rows.append(f'| {verb.upper()} | `{path}` | {summary} |');plain.append(f'{verb.upper()} {path} — {names.get((verb.upper(),path)) or names.get((verb.upper(),path.removeprefix("/api")),summary)}')
 for path,ops in spec['paths'].items():
  for verb,op in ops.items():
   if verb not in ('get','post','patch','delete','put'):continue
@@ -86,15 +86,15 @@ for path,ops in spec['paths'].items():
    elif rs:rows+=['','Ответ этого существующего маршрута пока типизирован как произвольный JSON-объект. Точный набор полей требует отдельной публичной response-модели; не считать `{}` полным согласованным контрактом.']
   rows+=['','Ошибки: 401 — нет/недействителен токен; 403 — нет доступа; 404 — объект не найден; 422 — неверные входные данные. Для завершения загрузки и повторной сдачи также возможен 409. Для S3 без конфигурации — 503. Конкретные применимые ошибки описаны в обработчиках.']
 (root/'API_CONTRACT_REVIEW.md').write_text(encoding='utf-8', data='\n'.join(rows)+'\n')
-(root/'docs/ENDPOINTS.txt').write_text(encoding='utf-8', data='АКТУАЛЬНЫЕ МАРШРУТЫ ЛОКАЛЬНОЙ КОПИИ API — 04.11.2026\n\n'+ '\n'.join(plain)+'\n\nПодробные типы и примеры: API_CONTRACT_REVIEW.md. Ветка: feature/api-contract-review.\n')
+(root/'docs/ENDPOINTS.txt').write_text(encoding='utf-8', data='АКТУАЛЬНЫЕ МАРШРУТЫ ЛОКАЛЬНОЙ КОПИИ API\n\n'+ '\n'.join(plain)+'\n\nПодробные типы и примеры: API_CONTRACT_REVIEW.md.\n')
 print(len(plain),'HTTP operations exported')
 
-index=['# API Pocket LMS — 04.11.2026','',
-'Текущий контракт: feature/api-contract-review. Точные схемы и примеры — [API_CONTRACT_REVIEW.md](API_CONTRACT_REVIEW.md), OpenAPI — [openapi.json](openapi.json). Решения аналитиков — [docs/API_REVIEW_2026-11-04.md](docs/API_REVIEW_2026-11-04.md).',
-'', 'GET /get_courses, /get_modules, /get_assignments, /get_groups, /get_members, /get_team_members и /get_grades возвращают массивы. Материалы и сдачи сохраняют MaterialsResponse/SubmissionsResponse с items.',
-'', 'Публичное обновление профиля: first_name, last_name, middle_name, avatar_id. Email/SMTP отложены. Самостоятельное удаление — DELETE /delete_account с current_password. При регистрации действует список российских почтовых сервисов.',
-'', 'GET /get_course_data возвращает карточку без материалов и инвайт-кода. GET /get_module_data возвращает поля ModuleResponse и disciplines без инвайт-кодов. Создание курса требует draft/published, код генерирует сервер. Приглашения создаются отдельно с ролью и областью.',
-'', 'GET /app отдаёт frontend/dist/index.html как text/html. Пока сборки нет — 503. Для размещения frontend и API на одном origin CORS между ними не требуется. Это опциональная раздача сборки; frontend ещё не реализован.',
+index=['# API Pocket LMS','',
+'Точные схемы и примеры — [API_CONTRACT_REVIEW.md](API_CONTRACT_REVIEW.md), OpenAPI — [openapi.json](openapi.json). Решения аналитиков — [docs/API_REVIEW_2026-11-04.md](docs/API_REVIEW_2026-11-04.md).',
+'', 'Все методы API находятся под префиксом `/api`. `GET /api/get_courses`, `/api/get_modules`, `/api/get_assignments`, `/api/get_groups`, `/api/get_members`, `/api/get_team_members` и `/api/get_grades` возвращают массивы. Материалы и сдачи сохраняют `MaterialsResponse`/`SubmissionsResponse` с `items`.',
+'', 'Публичное обновление профиля: `first_name`, `last_name`, `middle_name`, `avatar_id`. Email/SMTP отложены. Самостоятельное удаление — `DELETE /api/delete_account` с `current_password`. При регистрации действует список российских почтовых сервисов.',
+'', 'GET `/api/get_course_data` возвращает карточку без материалов, роль пользователя и `invite_code` (только преподавателю/владельцу/админу; студенту — `null`). GET `/api/get_module_data` возвращает поля `ModuleResponse` и `disciplines` без инвайт-кодов. Создание курса требует `draft`/`published`, код генерирует сервер.',
+'', 'SPA-сборка frontend раздаётся от корня (`GET /` и клиентские маршруты `GET /{full_path}` → `frontend/dist/index.html` как `text/html`; статика `/assets/*`; при отсутствии сборки — 503). Несуществующие маршруты `/api/*` возвращают JSON 404.',
 '', '| Метод | Путь | Назначение | Успешный ответ |','|---|---|---|---|']
 for path,ops in spec['paths'].items():
  for verb,op in ops.items():

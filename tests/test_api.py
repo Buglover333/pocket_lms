@@ -25,7 +25,7 @@ from backend.api.main import app
 from backend.db import methods
 from backend.api.security import hash_password, make_token, verify_password
 
-PROTECTED = ("/get_courses", "/get_modules", "/get_user_info")
+PROTECTED = ("/api/get_courses", "/api/get_modules", "/api/get_user_info")
 PASSWORD = "Password123"
 
 
@@ -96,7 +96,7 @@ class APIContractTests(unittest.TestCase):
 
     def test_registration_response_and_password_storage(self):
         body = self.registration()
-        response = self.client.post("/register", json=body)
+        response = self.client.post("/api/register", json=body)
         self.assertEqual(response.status_code, 201, response.text)
         user = response.json()
         self.user_ids.append(UUID(user["id"]))
@@ -118,39 +118,39 @@ class APIContractTests(unittest.TestCase):
         )
         for changes in invalid:
             with self.subTest(fields=list(changes)):
-                self.assert_error(self.client.post("/register", json=self.registration(**changes)), 422)
+                self.assert_error(self.client.post("/api/register", json=self.registration(**changes)), 422)
         missing = self.registration()
         missing.pop("first_name")
-        self.assert_error(self.client.post("/register", json=missing), 422)
+        self.assert_error(self.client.post("/api/register", json=missing), 422)
 
     def test_duplicate_email_including_different_case(self):
-        self.assert_error(self.client.post("/register", json=self.registration(email=self.user["email"].upper())), 409)
+        self.assert_error(self.client.post("/api/register", json=self.registration(email=self.user["email"].upper())), 409)
         self.db.execute("UPDATE users SET email = upper(email) WHERE id = %s", (self.user["id"],))
-        self.assert_error(self.client.post("/register", json=self.registration(email=self.user["email"])), 409)
+        self.assert_error(self.client.post("/api/register", json=self.registration(email=self.user["email"])), 409)
 
     def test_concurrent_registration_same_email(self):
         body = self.registration()
         with ThreadPoolExecutor(max_workers=2) as executor:
-            responses = list(executor.map(lambda _: self.client.post("/register", json=body), range(2)))
+            responses = list(executor.map(lambda _: self.client.post("/api/register", json=body), range(2)))
         for response in responses:
             if response.status_code == 201:
                 self.user_ids.append(UUID(response.json()["id"]))
         self.assertEqual(sorted(response.status_code for response in responses), [201, 409])
 
     def test_authentication_response_and_invalid_credentials(self):
-        response = self.client.post("/auth", json={"email": self.user["email"].upper(), "password": PASSWORD})
+        response = self.client.post("/api/auth", json={"email": self.user["email"].upper(), "password": PASSWORD})
         self.assertEqual(response.status_code, 200, response.text)
         data = response.json()
         self.assertEqual(set(data), {"access_token", "token_type", "user_id", "session_id", "expires_in"})
         self.assertEqual(data["user_id"], str(self.user["id"]))
         self.assertEqual(data["token_type"], "bearer")
-        self.assertEqual(self.get("/get_user_info", headers={"Authorization": "Bearer " + data["access_token"]}).status_code, 200)
+        self.assertEqual(self.get("/api/get_user_info", headers={"Authorization": "Bearer " + data["access_token"]}).status_code, 200)
         for email, password in ((self.user["email"], "Wrong123"), ("missing@mail.ru", PASSWORD)):
-            self.assert_error(self.client.post("/auth", json={"email": email, "password": password}), 401)
-        self.assert_error(self.client.post("/auth", json={"email": "wrong", "password": PASSWORD}), 422)
-        self.assert_error(self.client.post("/auth", json={"email": self.user["email"]}), 422)
+            self.assert_error(self.client.post("/api/auth", json={"email": email, "password": password}), 401)
+        self.assert_error(self.client.post("/api/auth", json={"email": "wrong", "password": PASSWORD}), 422)
+        self.assert_error(self.client.post("/api/auth", json={"email": self.user["email"]}), 422)
         self.db.execute("UPDATE users SET password_hash = NULL WHERE id = %s", (self.user["id"],))
-        self.assert_error(self.client.post("/auth", json={"email": self.user["email"], "password": PASSWORD}), 401)
+        self.assert_error(self.client.post("/api/auth", json={"email": self.user["email"], "password": PASSWORD}), 401)
 
     def test_empty_courses_and_modules(self):
         for path in PROTECTED[:2]:
@@ -204,7 +204,7 @@ class APIContractTests(unittest.TestCase):
         # Existing CRUD callers still receive active, invited and left memberships.
         all_memberships = asyncio.run(get_all_memberships())
         self.assertEqual(len(all_memberships), 5)
-        response = self.get("/get_courses")
+        response = self.get("/api/get_courses")
         self.assertEqual(response.status_code, 200, response.text)
         items = response.json()
         self.assertCountEqual([item["id"] for item in items], included)
@@ -215,13 +215,13 @@ class APIContractTests(unittest.TestCase):
         first = next(item for item in items if item["id"] == included[0])
         self.assertEqual((first["role"], first["team_id"]), ("student", str(team_id)))
         self.assertEqual((first["author_first_name"], first["author_last_name"]), (self.other["first_name"], self.other["last_name"]))
-        response = self.get("/get_modules")
+        response = self.get("/api/get_modules")
         self.assertEqual(response.status_code, 200, response.text)
         self.assertEqual([m["id"] for m in response.json()], [str(module)])
         self.assertIn("created_at", response.json()[0])
 
     def test_profile_has_only_public_fields(self):
-        response = self.get("/get_user_info")
+        response = self.get("/api/get_user_info")
         self.assertEqual(response.status_code, 200, response.text)
         data = response.json()
         self.assertEqual(set(data), {"id", "email", "first_name", "last_name", "middle_name", "avatar_id", "is_admin", "is_active", "created_at", "updated_at"})
@@ -260,37 +260,45 @@ class APIContractTests(unittest.TestCase):
         self.db.execute("UPDATE users SET is_active = FALSE WHERE id = %s", (self.user["id"],))
         for path in PROTECTED:
             self.assert_error(self.get(path), 401)
-        self.assert_error(self.client.post("/auth", json={"email": self.user["email"], "password": PASSWORD}), 401)
+        self.assert_error(self.client.post("/api/auth", json={"email": self.user["email"], "password": PASSWORD}), 401)
 
     def test_app_returns_html_without_database(self):
         with tempfile.TemporaryDirectory() as folder:
             index = Path(folder) / "index.html"
             html = "<!doctype html><html><body>Test frontend fixture</body></html>"
             index.write_text(html)
+            (Path(folder) / "favicon.ico").write_text("icon")
             with patch("backend.api.routers.frontend.FRONTEND_DIR", Path(folder)), patch.dict(os.environ, DATABASE_URL=""):
-                response = self.client.get("/app")
-            self.assertEqual(response.status_code, 200, response.text)
-            self.assertTrue(response.headers["content-type"].startswith("text/html"))
-            self.assertEqual(response.text, html)
+                for route in ("/", "/login", "/register", "/courses/123"):
+                    response = self.client.get(route)
+                    self.assertEqual(response.status_code, 200, response.text)
+                    self.assertTrue(response.headers["content-type"].startswith("text/html"))
+                    self.assertEqual(response.text, html)
+                fav = self.client.get("/favicon.ico")
+                self.assertEqual(fav.status_code, 200, fav.text)
+                self.assert_error(self.client.get("/api/nonexistent"), 404)
+                self.assert_error(self.client.get("/api"), 404)
 
     def test_app_without_build_reports_unavailable(self):
         with tempfile.TemporaryDirectory() as folder:
             with patch("backend.api.routers.frontend.FRONTEND_DIR", Path(folder)), patch.dict(os.environ, DATABASE_URL=""):
-                self.assert_error(self.client.get("/app"), 503)
+                self.assert_error(self.client.get("/"), 503)
+                self.assert_error(self.client.get("/login"), 503)
+                self.assert_error(self.client.get("/api/nonexistent"), 404)
 
     def test_openapi_describes_the_contract(self):
         response = self.client.get("/openapi.json")
         self.assertEqual(response.status_code, 200)
         paths = response.json()["paths"]
-        self.assertTrue({"/app", "/auth", "/register", *PROTECTED}.issubset(set(paths)))
-        self.assertIn("text/html", paths["/app"]["get"]["responses"]["200"]["content"])
+        self.assertTrue({"/", "/{full_path}", "/api/auth", "/api/register", *PROTECTED}.issubset(set(paths)))
+        self.assertIn("text/html", paths["/"]["get"]["responses"]["200"]["content"])
         for path in PROTECTED:
             self.assertTrue(paths[path]["get"]["security"])
             self.assertTrue({"401", "403", "404", "422"}.issubset(paths[path]["get"]["responses"]))
 
     def test_update_material_without_body_returns_422(self):
         response = self.client.patch(
-            "/update_material",
+            "/api/update_material",
             params={"material_id": str(uuid4())},
             headers=self.headers,
         )
@@ -303,7 +311,7 @@ class APIContractTests(unittest.TestCase):
             (self.other["id"], uuid4().hex[:30]),
         ).fetchone()
         response = self.client.patch(
-            "/update_course",
+            "/api/update_course",
             params={"course_id": str(course["id"])},
             json={"title": "Взломанный курс"},
             headers=self.headers,
@@ -312,7 +320,7 @@ class APIContractTests(unittest.TestCase):
 
     def test_cannot_submit_work_for_other_user_returns_403(self):
         response = self.client.post(
-            "/submit_work",
+            "/api/submit_work",
             json={
                 "assignment_id": str(uuid4()),
                 "submitted_by": str(self.other["id"]),
@@ -333,7 +341,7 @@ class APIContractTests(unittest.TestCase):
             (course["id"],),
         ).fetchone()
         response = self.client.delete(
-            "/delete_group",
+            "/api/delete_group",
             params={"team_id": str(team["id"])},
             headers=self.headers,
         )
@@ -346,7 +354,7 @@ class APIContractTests(unittest.TestCase):
             (self.other["id"],),
         ).fetchone()
         response = self.client.delete(
-            "/delete_file",
+            "/api/delete_file",
             params={"file_id": str(file_rec["id"])},
             headers=self.headers,
         )
@@ -372,7 +380,7 @@ class APIContractTests(unittest.TestCase):
             (assignment["id"], self.user["id"]),
         ).fetchone()
         response = self.client.post(
-            "/resubmit_work",
+            "/api/resubmit_work",
             params={"submission_id": str(sub["id"])},
             json={"status": "graded"},
             headers=self.headers,
@@ -381,7 +389,7 @@ class APIContractTests(unittest.TestCase):
 
     def test_student_cannot_set_graded_status_on_submit_returns_403(self):
         response = self.client.post(
-            "/submit_work",
+            "/api/submit_work",
             json={
                 "assignment_id": str(uuid4()),
                 "submitted_by": str(self.user["id"]),
@@ -398,7 +406,7 @@ class APIContractTests(unittest.TestCase):
             (self.other["id"],),
         ).fetchone()
         response = self.client.get(
-            "/get_module_data",
+            "/api/get_module_data",
             params={"module_id": str(mod["id"])},
             headers=self.headers,
         )

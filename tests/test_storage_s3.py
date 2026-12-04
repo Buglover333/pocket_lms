@@ -193,12 +193,12 @@ class FilesAuthAndRouterTests(unittest.TestCase):
     def test_all_file_endpoints_require_authorization(self):
         """Проверка требования: доступ ко всем эндпоинтам хранилища строго авторизован."""
         endpoints = [
-            ("POST", "/create_file_upload", {"json": {"file_name": "test.pdf", "file_type": "document", "mime_type": "application/pdf", "size_bytes": 100}}),
-            ("POST", "/complete_file_upload", {"params": {"file_id": str(uuid4())}}),
-            ("GET", "/get_file", {"params": {"file_id": str(uuid4())}}),
-            ("GET", "/get_file_download", {"params": {"file_id": str(uuid4())}}),
-            ("DELETE", "/delete_file", {"params": {"file_id": str(uuid4())}}),
-            ("POST", "/upload_file", {"json": {"file_name": "test.pdf", "file_type": "document", "mime_type": "application/pdf", "size_bytes": 100, "url": "https://example.com/test.pdf"}}),
+            ("POST", "/api/create_file_upload", {"json": {"file_name": "test.pdf", "file_type": "document", "mime_type": "application/pdf", "size_bytes": 100}}),
+            ("POST", "/api/complete_file_upload", {"params": {"file_id": str(uuid4())}}),
+            ("GET", "/api/get_file", {"params": {"file_id": str(uuid4())}}),
+            ("GET", "/api/get_file_download", {"params": {"file_id": str(uuid4())}}),
+            ("DELETE", "/api/delete_file", {"params": {"file_id": str(uuid4())}}),
+            ("POST", "/api/upload_file", {"json": {"file_name": "test.pdf", "file_type": "document", "mime_type": "application/pdf", "size_bytes": 100, "url": "https://example.com/test.pdf"}}),
         ]
 
         for method, url, kwargs in endpoints:
@@ -214,7 +214,7 @@ class FilesAuthAndRouterTests(unittest.TestCase):
             with patch("backend.s3.storage.upload_url", return_value=("test-bucket", {"url": "http://minio/upload", "fields": {}})):
                 with patch("backend.db.methods.create_file", return_value={"id": uuid4()}):
                     resp = self.client.post(
-                        "/create_file_upload",
+                        "/api/create_file_upload",
                         json={"file_name": "test.pdf", "file_type": "document", "mime_type": "application/pdf", "size_bytes": 100},
                         headers={"Authorization": "Bearer dev-token"},
                     )
@@ -237,7 +237,7 @@ class FilesAuthAndRouterTests(unittest.TestCase):
             with patch("backend.db.methods.delete_file", return_value=True):
                 with patch("backend.s3.storage.delete_file_from_s3") as mock_s3_del:
                     resp = self.client.delete(
-                        "/delete_file",
+                        "/api/delete_file",
                         params={"file_id": str(file_id)},
                         headers={"Authorization": "Bearer dev-token"},
                     )

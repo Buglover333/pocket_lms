@@ -342,12 +342,12 @@ class FilesRouterAccessAndValidationTests(unittest.TestCase):
     def test_all_file_endpoints_require_authorization(self):
         """Неавторизованный запрос возвращает 401 на всех путях."""
         endpoints = [
-            ("POST", "/create_file_upload", {"json": {"file_name": "a.pdf", "file_type": "document", "mime_type": "application/pdf", "size_bytes": 100}}),
-            ("POST", "/complete_file_upload", {"params": {"file_id": str(uuid4())}}),
-            ("GET", "/get_file", {"params": {"file_id": str(uuid4())}}),
-            ("GET", "/get_file_download", {"params": {"file_id": str(uuid4())}}),
-            ("DELETE", "/delete_file", {"params": {"file_id": str(uuid4())}}),
-            ("POST", "/upload_file", {"json": {"file_name": "a.pdf", "file_type": "document", "mime_type": "application/pdf", "size_bytes": 100, "url": "https://example.com/a.pdf"}}),
+            ("POST", "/api/create_file_upload", {"json": {"file_name": "a.pdf", "file_type": "document", "mime_type": "application/pdf", "size_bytes": 100}}),
+            ("POST", "/api/complete_file_upload", {"params": {"file_id": str(uuid4())}}),
+            ("GET", "/api/get_file", {"params": {"file_id": str(uuid4())}}),
+            ("GET", "/api/get_file_download", {"params": {"file_id": str(uuid4())}}),
+            ("DELETE", "/api/delete_file", {"params": {"file_id": str(uuid4())}}),
+            ("POST", "/api/upload_file", {"json": {"file_name": "a.pdf", "file_type": "document", "mime_type": "application/pdf", "size_bytes": 100, "url": "https://example.com/a.pdf"}}),
         ]
         for method, url, kwargs in endpoints:
             with self.subTest(method=method, url=url):
@@ -359,7 +359,7 @@ class FilesRouterAccessAndValidationTests(unittest.TestCase):
         """POST /upload_file отклоняет s3: схему и метаданные S3."""
         # Попытка передать s3: схему
         resp = self.client.post(
-            "/upload_file",
+            "/api/upload_file",
             json={"file_name": "doc.pdf", "file_type": "document", "url": "s3://my-bucket/key", "size_bytes": 100},
             headers={"Authorization": "Bearer dev-token"},
         )
@@ -368,7 +368,7 @@ class FilesRouterAccessAndValidationTests(unittest.TestCase):
 
         # Попытка подделать s3 метаданные
         resp2 = self.client.post(
-            "/upload_file",
+            "/api/upload_file",
             json={
                 "file_name": "doc.pdf",
                 "file_type": "document",
@@ -381,7 +381,7 @@ class FilesRouterAccessAndValidationTests(unittest.TestCase):
 
         # Не-HTTP(S) ссылка (например, ftp://)
         resp3 = self.client.post(
-            "/upload_file",
+            "/api/upload_file",
             json={"file_name": "doc.pdf", "file_type": "document", "url": "ftp://files.example.com/doc.pdf"},
             headers={"Authorization": "Bearer dev-token"},
         )
@@ -394,7 +394,7 @@ class FilesRouterAccessAndValidationTests(unittest.TestCase):
 
         # Размер 0
         resp = self.client.post(
-            "/create_file_upload",
+            "/api/create_file_upload",
             json={"file_name": "doc.pdf", "file_type": "document", "mime_type": "application/pdf", "size_bytes": 0},
             headers=headers,
         )
@@ -402,7 +402,7 @@ class FilesRouterAccessAndValidationTests(unittest.TestCase):
 
         # Отрицательный размер
         resp = self.client.post(
-            "/create_file_upload",
+            "/api/create_file_upload",
             json={"file_name": "doc.pdf", "file_type": "document", "mime_type": "application/pdf", "size_bytes": -10},
             headers=headers,
         )
@@ -410,7 +410,7 @@ class FilesRouterAccessAndValidationTests(unittest.TestCase):
 
         # Размер больше 50MB
         resp = self.client.post(
-            "/create_file_upload",
+            "/api/create_file_upload",
             json={"file_name": "doc.pdf", "file_type": "document", "mime_type": "application/pdf", "size_bytes": 50 * 1024 * 1024 + 1},
             headers=headers,
         )
@@ -418,7 +418,7 @@ class FilesRouterAccessAndValidationTests(unittest.TestCase):
 
         # Недопустимый MIME-тип
         resp = self.client.post(
-            "/create_file_upload",
+            "/api/create_file_upload",
             json={"file_name": "doc.pdf", "file_type": "document", "mime_type": "not-a-mime", "size_bytes": 100},
             headers=headers,
         )
@@ -426,7 +426,7 @@ class FilesRouterAccessAndValidationTests(unittest.TestCase):
 
         # Пустое имя файла
         resp = self.client.post(
-            "/create_file_upload",
+            "/api/create_file_upload",
             json={"file_name": "", "file_type": "document", "mime_type": "application/pdf", "size_bytes": 100},
             headers=headers,
         )
@@ -434,7 +434,7 @@ class FilesRouterAccessAndValidationTests(unittest.TestCase):
 
         # Оба ID (lesson_id и submission_id) одновременно
         resp = self.client.post(
-            "/create_file_upload",
+            "/api/create_file_upload",
             json={
                 "file_name": "doc.pdf",
                 "file_type": "document",
@@ -462,7 +462,7 @@ class FilesRouterAccessAndValidationTests(unittest.TestCase):
         }
         with patch("backend.api.routers.files.file_access", return_value=fake_record):
             resp = self.client.post(
-                "/complete_file_upload",
+                "/api/complete_file_upload",
                 params={"file_id": str(file_id)},
                 headers={"Authorization": "Bearer dev-token"},
             )
@@ -481,7 +481,7 @@ class FilesRouterAccessAndValidationTests(unittest.TestCase):
         }
         with patch("backend.api.routers.files.file_access", return_value=fake_record):
             resp = self.client.post(
-                "/complete_file_upload",
+                "/api/complete_file_upload",
                 params={"file_id": str(file_id)},
                 headers={"Authorization": "Bearer dev-token"},
             )
@@ -500,7 +500,7 @@ class FilesRouterAccessAndValidationTests(unittest.TestCase):
         }
         with patch("backend.api.routers.files.file_access", return_value=fake_record):
             resp = self.client.get(
-                "/get_file_download",
+                "/api/get_file_download",
                 params={"file_id": str(file_id)},
                 headers={"Authorization": "Bearer dev-token"},
             )
@@ -520,7 +520,7 @@ class FilesRouterAccessAndValidationTests(unittest.TestCase):
         }
         with patch("backend.api.routers.files.file_access", return_value=fake_record):
             resp = self.client.get(
-                "/get_file_download",
+                "/api/get_file_download",
                 params={"file_id": str(file_id)},
                 headers={"Authorization": "Bearer dev-token"},
             )
@@ -633,7 +633,7 @@ class LiveS3EndToEndHttpTests(unittest.TestCase):
 
             # Шаг 1: Запрос presigned POST
             create_resp = self.client.post(
-                "/create_file_upload",
+                "/api/create_file_upload",
                 json={
                     "file_name": file_name,
                     "file_type": "document",
@@ -651,7 +651,7 @@ class LiveS3EndToEndHttpTests(unittest.TestCase):
 
             # Проверяем, что до загрузки файл находится в статусе pending и не может быть скачан
             dl_pending = self.client.get(
-                "/get_file_download",
+                "/api/get_file_download",
                 params={"file_id": str(file_id)},
                 headers={"Authorization": "Bearer dev-token"},
             )
@@ -665,7 +665,7 @@ class LiveS3EndToEndHttpTests(unittest.TestCase):
 
             # Шаг 3: Подтверждение загрузки на сервере LMS
             complete_resp = self.client.post(
-                "/complete_file_upload",
+                "/api/complete_file_upload",
                 params={"file_id": str(file_id)},
                 headers={"Authorization": "Bearer dev-token"},
             )
@@ -675,7 +675,7 @@ class LiveS3EndToEndHttpTests(unittest.TestCase):
 
             # Шаг 4: Получение presigned GET ссылки
             dl_resp = self.client.get(
-                "/get_file_download",
+                "/api/get_file_download",
                 params={"file_id": str(file_id)},
                 headers={"Authorization": "Bearer dev-token"},
             )
@@ -691,7 +691,7 @@ class LiveS3EndToEndHttpTests(unittest.TestCase):
 
             # Шаг 6: Удаление файла через /delete_file
             del_resp = self.client.delete(
-                "/delete_file",
+                "/api/delete_file",
                 params={"file_id": str(file_id)},
                 headers={"Authorization": "Bearer dev-token"},
             )
@@ -738,7 +738,7 @@ class LiveS3EndToEndHttpTests(unittest.TestCase):
              patch("backend.db.methods.get_file_by_id", side_effect=mock_get_file_by_id):
 
             create_resp = self.client.post(
-                "/create_file_upload",
+                "/api/create_file_upload",
                 json={
                     "file_name": "tampered.pdf",
                     "file_type": "document",
@@ -756,7 +756,7 @@ class LiveS3EndToEndHttpTests(unittest.TestCase):
 
             # Попытка подтвердить загрузку должна вернуть 409
             complete_resp = self.client.post(
-                "/complete_file_upload",
+                "/api/complete_file_upload",
                 params={"file_id": str(file_id)},
                 headers={"Authorization": "Bearer dev-token"},
             )
@@ -801,7 +801,7 @@ class LiveS3EndToEndHttpTests(unittest.TestCase):
         with patch("backend.db.methods.create_file", side_effect=mock_create_file), \
              patch("backend.db.methods.get_file_by_id", side_effect=mock_get_file_by_id):
             create_resp = self.client.post(
-                "/create_file_upload",
+                "/api/create_file_upload",
                 json={
                     "file_name": "document.pdf",
                     "file_type": "document",
@@ -825,7 +825,7 @@ class LiveS3EndToEndHttpTests(unittest.TestCase):
 
             # 3. Серверная верификация complete_file_upload обязана отклонить (409)
             comp_resp = self.client.post(
-                "/complete_file_upload",
+                "/api/complete_file_upload",
                 params={"file_id": str(file_id)},
                 headers={"Authorization": "Bearer dev-token"},
             )
@@ -871,7 +871,7 @@ class LiveS3EndToEndHttpTests(unittest.TestCase):
              patch("backend.db.methods.complete_file_upload", side_effect=mock_complete_file_upload):
 
             create_resp = self.client.post(
-                "/create_file_upload",
+                "/api/create_file_upload",
                 json={
                     "file_name": file_name,
                     "file_type": "document",
@@ -890,14 +890,14 @@ class LiveS3EndToEndHttpTests(unittest.TestCase):
 
             # Complete upload
             self.client.post(
-                "/complete_file_upload",
+                "/api/complete_file_upload",
                 params={"file_id": str(file_id)},
                 headers={"Authorization": "Bearer dev-token"},
             )
 
             # Get download url
             dl_resp = self.client.get(
-                "/get_file_download",
+                "/api/get_file_download",
                 params={"file_id": str(file_id)},
                 headers={"Authorization": "Bearer dev-token"},
             )
@@ -930,7 +930,7 @@ class LiveS3EndToEndHttpTests(unittest.TestCase):
             with patch("backend.api.routers.files.file_access", return_value=fake_record):
                 # complete_file_upload при падении S3
                 comp_resp = self.client.post(
-                    "/complete_file_upload",
+                    "/api/complete_file_upload",
                     params={"file_id": str(file_id)},
                     headers={"Authorization": "Bearer dev-token"},
                 )
@@ -940,7 +940,7 @@ class LiveS3EndToEndHttpTests(unittest.TestCase):
                 # delete_file при падении S3
                 with patch("backend.db.methods.delete_file", return_value=True):
                     del_resp = self.client.delete(
-                        "/delete_file",
+                        "/api/delete_file",
                         params={"file_id": str(file_id)},
                         headers={"Authorization": "Bearer dev-token"},
                     )

@@ -27,19 +27,19 @@ class IdentityTests(unittest.TestCase):
 
     def login(self, user=None, client=None):
         r = (client or self.client).post(
-            "/auth", json={"email": (user or self.user)["email"], "password": PASSWORD}
+            "/api/auth", json={"email": (user or self.user)["email"], "password": PASSWORD}
         )
         self.assertEqual(r.status_code, 200, r.text)
         return {"Authorization": "Bearer " + r.json()["access_token"]}, r
 
     def refresh(self, client=None):
         return (client or self.client).post(
-            "/auth/refresh", headers={"X-Requested-With": "PocketLMS"}
+            "/api/auth/refresh", headers={"X-Requested-With": "PocketLMS"}
         )
 
     def me(self, h, client=None, user=None):
         return (client or self.client).get(
-            "/get_user_info", params={"user_id": (user or self.user)["id"]}, headers=h
+            "/api/get_user_info", params={"user_id": (user or self.user)["id"]}, headers=h
         )
 
     def module(self, owner=None):
@@ -69,11 +69,11 @@ class IdentityTests(unittest.TestCase):
             )
             for k, v in body.items()
         }
-        return self.client.post("/create_invitation", headers=h, json=body)
+        return self.client.post("/api/create_invitation", headers=h, json=body)
 
     def accept(self, code, h=None):
         return self.client.post(
-            "/accept_invitation",
+            "/api/accept_invitation",
             params={"invite_code": code},
             headers=h or self.headers,
         )
@@ -104,7 +104,7 @@ class IdentityTests(unittest.TestCase):
         with TestClient(app) as second:
             h2, _ = self.login(client=second)
             self.assertEqual(
-                self.client.post("/auth/logout", headers=h).status_code, 200
+                self.client.post("/api/auth/logout", headers=h).status_code, 200
             )
             self.assert_error(self.me(h), 401)
             self.assertEqual(self.me(h2, second).status_code, 200)
@@ -125,7 +125,7 @@ class IdentityTests(unittest.TestCase):
 
     def test_refresh_requires_csrf_header(self):
         self.login()
-        self.assert_error(self.client.post("/auth/refresh"), 422)
+        self.assert_error(self.client.post("/api/auth/refresh"), 422)
 
     def test_concurrent_refresh_cannot_reuse_token(self):
         self.login()
@@ -161,7 +161,7 @@ class IdentityTests(unittest.TestCase):
             }
             self.assertEqual(
                 self.client.post(
-                    "/auth/change_password", json=body, headers=h
+                    "/api/auth/change_password", json=body, headers=h
                 ).status_code,
                 200,
             )
@@ -170,13 +170,13 @@ class IdentityTests(unittest.TestCase):
         self.assert_error(self.me(h), 401)
         self.assert_error(
             self.client.post(
-                "/auth", json={"email": self.user["email"], "password": PASSWORD}
+                "/api/auth", json={"email": self.user["email"], "password": PASSWORD}
             ),
             401,
         )
         self.assertEqual(
             self.client.post(
-                "/auth", json={"email": self.user["email"], "password": "Changed123"}
+                "/api/auth", json={"email": self.user["email"], "password": "Changed123"}
             ).status_code,
             200,
         )
@@ -188,7 +188,7 @@ class IdentityTests(unittest.TestCase):
             "password_confirm": "Changed123",
         }
         self.assert_error(
-            self.client.post("/auth/change_password", json=body, headers=self.headers),
+            self.client.post("/api/auth/change_password", json=body, headers=self.headers),
             401,
         )
         self.assertEqual(self.me(self.headers).status_code, 200)
@@ -200,14 +200,14 @@ class IdentityTests(unittest.TestCase):
         admin = {"Authorization": "Bearer " + self.token(self.other["id"])}
         self.assert_error(
             self.client.post(
-                "/admin/password_reset",
+                "/api/admin/password_reset",
                 params={"user_id": self.user["id"]},
                 headers=self.headers,
             ),
             403,
         )
         r = self.client.post(
-            "/admin/password_reset", params={"user_id": self.user["id"]}, headers=admin
+            "/api/admin/password_reset", params={"user_id": self.user["id"]}, headers=admin
         )
         self.assertEqual(r.status_code, 200, r.text)
         raw = r.json()["reset_code"]
@@ -222,9 +222,9 @@ class IdentityTests(unittest.TestCase):
             "password_confirm": "ResetPass123",
         }
         self.assertEqual(
-            self.client.post("/auth/reset_password", json=body).status_code, 200
+            self.client.post("/api/auth/reset_password", json=body).status_code, 200
         )
-        self.assert_error(self.client.post("/auth/reset_password", json=body), 400)
+        self.assert_error(self.client.post("/api/auth/reset_password", json=body), 400)
         self.assert_error(self.me(self.headers), 401)
 
     def test_new_reset_invalidates_previous_and_expired_reset_fails(self):
@@ -235,7 +235,7 @@ class IdentityTests(unittest.TestCase):
 
         def issue():
             return self.client.post(
-                "/admin/password_reset",
+                "/api/admin/password_reset",
                 params={"user_id": self.user["id"]},
                 headers=admin,
             ).json()["reset_code"]
@@ -249,7 +249,7 @@ class IdentityTests(unittest.TestCase):
                 )
             self.assert_error(
                 self.client.post(
-                    "/auth/reset_password",
+                    "/api/auth/reset_password",
                     json={
                         "reset_code": code,
                         "password": "ResetPass123",
@@ -266,7 +266,7 @@ class IdentityTests(unittest.TestCase):
         admin = {"Authorization": "Bearer " + self.token(self.other["id"])}
         self.assert_error(
             self.client.patch(
-                "/admin/account_status",
+                "/api/admin/account_status",
                 params={"user_id": self.other["id"]},
                 json={"blocked": True},
                 headers=self.headers,
@@ -275,7 +275,7 @@ class IdentityTests(unittest.TestCase):
         )
         for blocked in [True, False]:
             r = self.client.patch(
-                "/admin/account_status",
+                "/api/admin/account_status",
                 params={"user_id": self.user["id"]},
                 json={"blocked": blocked},
                 headers=admin,
@@ -286,29 +286,29 @@ class IdentityTests(unittest.TestCase):
     def test_login_throttle_persists_failed_requests(self):
         for n in range(11):
             r = self.client.post(
-                "/auth", json={"email": self.user["email"], "password": "Wrong123"}
+                "/api/auth", json={"email": self.user["email"], "password": "Wrong123"}
             )
             self.assertEqual(r.status_code, 401 if n < 10 else 429, r.text)
 
     def test_creation_is_discoverable_without_manual_membership(self):
         r = self.client.post(
-            "/create_module",
+            "/api/create_module",
             json={"title": "Новый", "curator_id": str(self.user["id"])},
             headers=self.headers,
         )
         self.assertEqual(r.status_code, 201, r.text)
         modules = self.client.get(
-            "/get_modules", params={"user_id": self.user["id"]}, headers=self.headers
+            "/api/get_modules", params={"user_id": self.user["id"]}, headers=self.headers
         ).json()
         self.assertIn(r.json()["id"], [m["id"] for m in modules])
         r = self.client.post(
-            "/create_course",
+            "/api/create_course",
             json={"title": "Новый", "author_id": str(self.user["id"]), "status":"draft"},
             headers=self.headers,
         )
         self.assertEqual(r.status_code, 201, r.text)
         courses = self.client.get(
-            "/get_courses", params={"user_id": self.user["id"]}, headers=self.headers
+            "/api/get_courses", params={"user_id": self.user["id"]}, headers=self.headers
         ).json()
         self.assertEqual(courses[0]["role"], "owner")
 
@@ -316,7 +316,7 @@ class IdentityTests(unittest.TestCase):
         m = self.module()
         self.assert_error(
             self.client.post(
-                "/create_course",
+                "/api/create_course",
                 json={
                     "title": "Чужой", "status":"draft",
                     "author_id": str(self.user["id"]),
@@ -329,7 +329,7 @@ class IdentityTests(unittest.TestCase):
         m = self.module(self.user)
         self.assert_error(
             self.client.patch(
-                "/update_module",
+                "/api/update_module",
                 params={"module_id": m["id"]},
                 json={"curator_id": str(self.other["id"])},
                 headers=self.headers,
@@ -350,7 +350,7 @@ class IdentityTests(unittest.TestCase):
         h = {"Authorization": "Bearer " + self.token(outsider["id"])}
         self.assert_error(
             self.client.patch(
-                "/update_course",
+                "/api/update_course",
                 params={"course_id": b["id"]},
                 json={"title": "Нет"},
                 headers=h,
@@ -360,7 +360,7 @@ class IdentityTests(unittest.TestCase):
         self.assertEqual(self.accept(r.json()["invite_code"], h).status_code, 200)
         self.assertEqual(
             self.client.patch(
-                "/update_course",
+                "/api/update_course",
                 params={"course_id": b["id"]},
                 json={"title": "Да"},
                 headers=h,
@@ -369,7 +369,7 @@ class IdentityTests(unittest.TestCase):
         )
         self.assert_error(
             self.client.patch(
-                "/update_course",
+                "/api/update_course",
                 params={"course_id": a["id"]},
                 json={"title": "Нет"},
                 headers=h,
@@ -378,7 +378,7 @@ class IdentityTests(unittest.TestCase):
         )
         self.assert_error(
             self.client.patch(
-                "/update_module",
+                "/api/update_module",
                 params={"module_id": m["id"]},
                 json={"title": "Нет"},
                 headers=h,
@@ -395,12 +395,12 @@ class IdentityTests(unittest.TestCase):
         self.assertEqual(r.status_code, 201, r.text)
         self.assertEqual(self.accept(r.json()["invite_code"]).status_code, 200)
         r = self.client.get(
-            "/get_module_data", params={"module_id": m["id"]}, headers=self.headers
+            "/api/get_module_data", params={"module_id": m["id"]}, headers=self.headers
         )
         self.assertEqual([x["id"] for x in r.json()["disciplines"]], [str(a["id"])])
         self.assert_error(
             self.client.get(
-                "/get_course_data", params={"course_id": b["id"]}, headers=self.headers
+                "/api/get_course_data", params={"course_id": b["id"]}, headers=self.headers
             ),
             403,
         )
@@ -418,7 +418,7 @@ class IdentityTests(unittest.TestCase):
         self.assert_error(self.accept(inv["invite_code"], third_h), 409)
         self.assertEqual(
             self.client.delete(
-                "/revoke_invitation", params={"invitation_id": inv["id"]}, headers=h
+                "/api/revoke_invitation", params={"invitation_id": inv["id"]}, headers=h
             ).status_code,
             200,
         )
@@ -447,7 +447,7 @@ class IdentityTests(unittest.TestCase):
         h = {"Authorization": "Bearer " + self.token(self.other["id"])}
         self.assertEqual(
             self.client.patch(
-                "/update_course",
+                "/api/update_course",
                 params={"course_id": c["id"]},
                 json={"title": "Да"},
                 headers=h,
@@ -460,7 +460,7 @@ class IdentityTests(unittest.TestCase):
         third_h = {"Authorization": "Bearer " + self.token(third["id"])}
         self.assert_error(
             self.client.patch(
-                "/update_course",
+                "/api/update_course",
                 params={"course_id": c["id"]},
                 json={"title": "Нет"},
                 headers=third_h,
@@ -469,7 +469,7 @@ class IdentityTests(unittest.TestCase):
         )
         self.assert_error(
             self.client.patch(
-                "/update_module",
+                "/api/update_module",
                 params={"module_id": m["id"]},
                 json={"title": "Нет"},
                 headers=self.headers,
@@ -483,14 +483,14 @@ class IdentityTests(unittest.TestCase):
         self.staff(c, self.user)
         h = {"Authorization": "Bearer " + self.token(self.other["id"])}
         r = self.client.post(
-            "/create_material",
+            "/api/create_material",
             json={"discipline_id": str(c["id"]), "title": "Материал"},
             headers=self.headers,
         )
         self.assertEqual(r.status_code, 201, r.text)
         lid = r.json()["id"]
         assignment = self.client.post(
-            "/create_assignment",
+            "/api/create_assignment",
             json={
                 "lesson_id": lid,
                 "title": "Задание",
@@ -501,7 +501,7 @@ class IdentityTests(unittest.TestCase):
         self.assertEqual(assignment.status_code, 201, assignment.text)
         self.assert_error(
             self.client.delete(
-                "/delete_assignment",
+                "/api/delete_assignment",
                 params={"assignment_id": assignment.json()["id"]},
                 headers=self.headers,
             ),
@@ -510,13 +510,13 @@ class IdentityTests(unittest.TestCase):
         # Cannot bypass child authorship by deleting its parent material.
         self.assert_error(
             self.client.delete(
-                "/delete_material", params={"material_id": lid}, headers=self.headers
+                "/api/delete_material", params={"material_id": lid}, headers=self.headers
             ),
             403,
         )
         self.assertEqual(
             self.client.delete(
-                "/delete_material", params={"material_id": lid}, headers=h
+                "/api/delete_material", params={"material_id": lid}, headers=h
             ).status_code,
             200,
         )
@@ -534,13 +534,13 @@ class IdentityTests(unittest.TestCase):
         params = {"module_id": m["id"], "member_user_id": student["id"]}
         self.assert_error(
             self.client.delete(
-                "/remove_module_member", params=params, headers=self.headers
+                "/api/remove_module_member", params=params, headers=self.headers
             ),
             403,
         )
         self.assertEqual(
             self.client.delete(
-                "/remove_course_member",
+                "/api/remove_course_member",
                 params={"course_id": a["id"], "member_user_id": student["id"]},
                 headers=self.headers,
             ).status_code,
@@ -548,31 +548,31 @@ class IdentityTests(unittest.TestCase):
         )
         self.assert_error(
             self.client.get(
-                "/get_course_data", params={"course_id": a["id"]}, headers=student_h
+                "/api/get_course_data", params={"course_id": a["id"]}, headers=student_h
             ),
             403,
         )
         self.assertEqual(
             self.client.get(
-                "/get_course_data", params={"course_id": b["id"]}, headers=student_h
+                "/api/get_course_data", params={"course_id": b["id"]}, headers=student_h
             ).status_code,
             200,
         )
         self.assertEqual(
             self.client.delete(
-                "/remove_module_member", params=params, headers=creator
+                "/api/remove_module_member", params=params, headers=creator
             ).status_code,
             200,
         )
         self.assert_error(
             self.client.get(
-                "/get_module_data", params={"module_id": m["id"]}, headers=student_h
+                "/api/get_module_data", params={"module_id": m["id"]}, headers=student_h
             ),
             403,
         )
         self.assert_error(
             self.client.delete(
-                "/remove_course_member",
+                "/api/remove_course_member",
                 params={"course_id": a["id"], "member_user_id": self.other["id"]},
                 headers=self.headers,
             ),
@@ -588,14 +588,14 @@ class IdentityTests(unittest.TestCase):
         params = {"course_id": c["id"], "member_user_id": third["id"]}
         self.assert_error(
             self.client.delete(
-                "/remove_course_member", params=params, headers=self.headers
+                "/api/remove_course_member", params=params, headers=self.headers
             ),
             403,
         )
         creator = {"Authorization": "Bearer " + self.token(self.other["id"])}
         self.assertEqual(
             self.client.delete(
-                "/remove_course_member", params=params, headers=creator
+                "/api/remove_course_member", params=params, headers=creator
             ).status_code,
             200,
         )
@@ -616,7 +616,7 @@ class IdentityTests(unittest.TestCase):
 
     def test_session_inventory_and_no_cross_user_token(self):
         h, r = self.login()
-        sessions = self.client.get("/auth/sessions", headers=h)
+        sessions = self.client.get("/api/auth/sessions", headers=h)
         self.assertEqual(sessions.status_code, 200, sessions.text)
         self.assertTrue(
             any(
@@ -627,7 +627,7 @@ class IdentityTests(unittest.TestCase):
         self.assertNotIn("refresh_hash", sessions.text)
         self.assert_error(
             self.client.get(
-                "/get_user_info", params={"user_id": self.other["id"]}, headers=h
+                "/api/get_user_info", params={"user_id": self.other["id"]}, headers=h
             ),
             403,
         )
@@ -670,7 +670,7 @@ class IdentityTests(unittest.TestCase):
         inv = self.invitation(self.headers, course_id=a["id"], role="teacher").json()
         creator = {"Authorization": "Bearer " + self.token(self.other["id"])}
         r = self.client.delete(
-            "/remove_course_member",
+            "/api/remove_course_member",
             params={"course_id": a["id"], "member_user_id": self.user["id"]},
             headers=creator,
         )
@@ -687,7 +687,7 @@ class IdentityTests(unittest.TestCase):
         self.assertEqual(self.accept(inv["invite_code"]).status_code, 200)
         self.assertEqual(
             self.client.patch(
-                "/update_course",
+                "/api/update_course",
                 params={"course_id": c["id"]},
                 json={"title": "Преподаватель"},
                 headers=self.headers,
@@ -699,7 +699,7 @@ class IdentityTests(unittest.TestCase):
         for title in ["", "  ", None]:
             self.assert_error(
                 self.client.post(
-                    "/create_module",
+                    "/api/create_module",
                     json={"title": title, "curator_id": str(self.user["id"])},
                     headers=self.headers,
                 ),
@@ -708,7 +708,7 @@ class IdentityTests(unittest.TestCase):
         course = self.course(self.user)
         self.assert_error(
             self.client.patch(
-                "/update_course",
+                "/api/update_course",
                 params={"course_id": course["id"]},
                 json={"title": None},
                 headers=self.headers,
@@ -717,7 +717,7 @@ class IdentityTests(unittest.TestCase):
         )
         self.assert_error(
             self.client.post(
-                "/create_course",
+                "/api/create_course",
                 json={
                     "title": "Дубль",
                     "author_id": str(self.user["id"]),
@@ -735,14 +735,14 @@ class IdentityTests(unittest.TestCase):
         self.staff(c, self.user)
         creator = {"Authorization": "Bearer " + self.token(self.other["id"])}
         material = self.client.post(
-            "/create_material",
+            "/api/create_material",
             json={"discipline_id": str(c["id"]), "title": "Материал"},
             headers=self.headers,
         )
         self.assertEqual(material.status_code, 201, material.text)
         self.assert_error(
             self.client.delete(
-                "/delete_material",
+                "/api/delete_material",
                 params={"material_id": material.json()["id"]},
                 headers=creator,
             ),
@@ -750,7 +750,7 @@ class IdentityTests(unittest.TestCase):
         )
         self.assertEqual(
             self.client.delete(
-                "/delete_material",
+                "/api/delete_material",
                 params={"material_id": material.json()["id"]},
                 headers=self.headers,
             ).status_code,
@@ -780,7 +780,7 @@ class IdentityTests(unittest.TestCase):
         )
         admin = {"Authorization": "Bearer " + self.token(self.other["id"])}
         raw = self.client.post(
-            "/admin/password_reset", params={"user_id": self.user["id"]}, headers=admin
+            "/api/admin/password_reset", params={"user_id": self.user["id"]}, headers=admin
         ).json()["reset_code"]
         body = {
             "reset_code": raw,
@@ -791,7 +791,7 @@ class IdentityTests(unittest.TestCase):
             results = list(
                 pool.map(
                     lambda _: (
-                        self.client.post("/auth/reset_password", json=body).status_code
+                        self.client.post("/api/auth/reset_password", json=body).status_code
                     ),
                     range(2),
                 )

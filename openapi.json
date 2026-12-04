@@ -5,13 +5,13 @@
     "version": "0.5.0"
   },
   "paths": {
-    "/register": {
+    "/api/register": {
       "post": {
         "tags": [
           "Пользователи"
         ],
         "summary": "Register",
-        "operationId": "register_register_post",
+        "operationId": "register_api_register_post",
         "requestBody": {
           "content": {
             "application/json": {
@@ -86,13 +86,13 @@
         }
       }
     },
-    "/auth": {
+    "/api/auth": {
       "post": {
         "tags": [
           "Пользователи"
         ],
         "summary": "Authenticate",
-        "operationId": "authenticate_auth_post",
+        "operationId": "authenticate_api_auth_post",
         "parameters": [
           {
             "name": "device_name",
@@ -171,14 +171,14 @@
         }
       }
     },
-    "/auth/refresh": {
+    "/api/auth/refresh": {
       "post": {
         "tags": [
           "Пользователи"
         ],
         "summary": "Обновить вход на текущем устройстве",
         "description": "Отправьте cookie, установленную при входе, и X-Requested-With: PocketLMS. Токен обновления одноразовый; повторное использование завершает сессию этого устройства. Клиент должен выполнять обновления последовательно.",
-        "operationId": "refresh_auth_refresh_post",
+        "operationId": "refresh_api_auth_refresh_post",
         "parameters": [
           {
             "name": "x-requested-with",
@@ -266,13 +266,13 @@
         }
       }
     },
-    "/auth/logout": {
+    "/api/auth/logout": {
       "post": {
         "tags": [
           "Пользователи"
         ],
         "summary": "Выйти на текущем устройстве",
-        "operationId": "logout_auth_logout_post",
+        "operationId": "logout_api_auth_logout_post",
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -332,13 +332,13 @@
         ]
       }
     },
-    "/auth/sessions": {
+    "/api/auth/sessions": {
       "get": {
         "tags": [
           "Пользователи"
         ],
         "summary": "Посмотреть свои активные устройства",
-        "operationId": "list_sessions_auth_sessions_get",
+        "operationId": "list_sessions_api_auth_sessions_get",
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -398,14 +398,14 @@
         ]
       }
     },
-    "/auth/change_password": {
+    "/api/auth/change_password": {
       "post": {
         "tags": [
           "Пользователи"
         ],
         "summary": "Сменить пароль",
         "description": "Требуется текущий пароль. Завершает все сессии, включая текущую; затем нужно войти снова.",
-        "operationId": "change_password_auth_change_password_post",
+        "operationId": "change_password_api_auth_change_password_post",
         "requestBody": {
           "content": {
             "application/json": {
@@ -475,14 +475,14 @@
         ]
       }
     },
-    "/admin/password_reset": {
+    "/api/admin/password_reset": {
       "post": {
         "tags": [
           "Пользователи"
         ],
         "summary": "Выдать одноразовый код восстановления",
         "description": "Только разработчик-администратор после ручной проверки личности. Без внешнего почтового сервиса. Код показывается один раз, действует 30 минут; передайте его пользователю по проверенному личному каналу.",
-        "operationId": "issue_password_reset_admin_password_reset_post",
+        "operationId": "issue_password_reset_api_admin_password_reset_post",
         "security": [
           {
             "HTTPBearer": []
@@ -554,13 +554,13 @@
         }
       }
     },
-    "/auth/reset_password": {
+    "/api/auth/reset_password": {
       "post": {
         "tags": [
           "Пользователи"
         ],
         "summary": "Восстановить пароль по коду администратора",
-        "operationId": "reset_password_auth_reset_password_post",
+        "operationId": "reset_password_api_auth_reset_password_post",
         "requestBody": {
           "content": {
             "application/json": {
@@ -625,13 +625,13 @@
         }
       }
     },
-    "/admin/account_status": {
+    "/api/admin/account_status": {
       "patch": {
         "tags": [
           "Пользователи"
         ],
         "summary": "Заблокировать или разблокировать аккаунт",
-        "operationId": "account_status_admin_account_status_patch",
+        "operationId": "account_status_api_admin_account_status_patch",
         "security": [
           {
             "HTTPBearer": []
@@ -713,13 +713,13 @@
         }
       }
     },
-    "/get_user_info": {
+    "/api/get_user_info": {
       "get": {
         "tags": [
           "Пользователи"
         ],
         "summary": "Get User Info",
-        "operationId": "get_user_info_get_user_info_get",
+        "operationId": "get_user_info_api_get_user_info_get",
         "security": [
           {
             "HTTPBearer": []
@@ -791,13 +791,13 @@
         }
       }
     },
-    "/update_settings": {
+    "/api/update_settings": {
       "patch": {
         "tags": [
           "Пользователи"
         ],
         "summary": "Update Settings",
-        "operationId": "update_settings_update_settings_patch",
+        "operationId": "update_settings_api_update_settings_patch",
         "requestBody": {
           "content": {
             "application/json": {
@@ -867,13 +867,13 @@
         ]
       }
     },
-    "/delete_account": {
+    "/api/delete_account": {
       "delete": {
         "tags": [
           "Пользователи"
         ],
         "summary": "Деактивировать свой аккаунт",
-        "operationId": "delete_account_delete_account_delete",
+        "operationId": "delete_account_api_delete_account_delete",
         "requestBody": {
           "content": {
             "application/json": {
@@ -943,13 +943,13 @@
         ]
       }
     },
-    "/get_courses": {
+    "/api/get_courses": {
       "get": {
         "tags": [
           "Курсы"
         ],
         "summary": "Get Courses",
-        "operationId": "get_courses_get_courses_get",
+        "operationId": "get_courses_api_get_courses_get",
         "security": [
           {
             "HTTPBearer": []
@@ -977,7 +977,7 @@
                   "items": {
                     "$ref": "#/components/schemas/CourseItem"
                   },
-                  "title": "Response Get Courses Get Courses Get"
+                  "title": "Response Get Courses Api Get Courses Get"
                 }
               }
             }
@@ -1025,13 +1025,13 @@
         }
       }
     },
-    "/get_course_data": {
+    "/api/get_course_data": {
       "get": {
         "tags": [
           "Курсы"
         ],
         "summary": "Get Course Data",
-        "operationId": "get_course_data_get_course_data_get",
+        "operationId": "get_course_data_api_get_course_data_get",
         "security": [
           {
             "HTTPBearer": []
@@ -1055,7 +1055,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/DisciplineResponse"
+                  "$ref": "#/components/schemas/CourseDataResponse"
                 }
               }
             }
@@ -1103,13 +1103,13 @@
         }
       }
     },
-    "/create_course": {
+    "/api/create_course": {
       "post": {
         "tags": [
           "Курсы"
         ],
         "summary": "Create Course",
-        "operationId": "create_course_create_course_post",
+        "operationId": "create_course_api_create_course_post",
         "requestBody": {
           "content": {
             "application/json": {
@@ -1179,13 +1179,13 @@
         ]
       }
     },
-    "/update_course": {
+    "/api/update_course": {
       "patch": {
         "tags": [
           "Курсы"
         ],
         "summary": "Update Course",
-        "operationId": "update_course_update_course_patch",
+        "operationId": "update_course_api_update_course_patch",
         "security": [
           {
             "HTTPBearer": []
@@ -1267,13 +1267,13 @@
         }
       }
     },
-    "/create_invitation": {
+    "/api/create_invitation": {
       "post": {
         "tags": [
           "Курсы"
         ],
         "summary": "Create Invitation",
-        "operationId": "create_invitation_create_invitation_post",
+        "operationId": "create_invitation_api_create_invitation_post",
         "requestBody": {
           "content": {
             "application/json": {
@@ -1343,13 +1343,13 @@
         ]
       }
     },
-    "/accept_invitation": {
+    "/api/accept_invitation": {
       "post": {
         "tags": [
           "Курсы"
         ],
         "summary": "Accept Invitation",
-        "operationId": "accept_invitation_accept_invitation_post",
+        "operationId": "accept_invitation_api_accept_invitation_post",
         "security": [
           {
             "HTTPBearer": []
@@ -1400,7 +1400,7 @@
             }
           },
           "403": {
-            "description": "Запрошены данные другого пользователя",
+            "description": "Курс недоступен для записи или пользователь исключён из курса",
             "content": {
               "application/json": {
                 "schema": {
@@ -1418,17 +1418,27 @@
                 }
               }
             }
+          },
+          "409": {
+            "description": "Вы уже участник курса или приглашение исчерпано",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AlreadyMemberErrorResponse"
+                }
+              }
+            }
           }
         }
       }
     },
-    "/revoke_invitation": {
+    "/api/revoke_invitation": {
       "delete": {
         "tags": [
           "Курсы"
         ],
         "summary": "Revoke Invitation",
-        "operationId": "revoke_invitation_revoke_invitation_delete",
+        "operationId": "revoke_invitation_api_revoke_invitation_delete",
         "security": [
           {
             "HTTPBearer": []
@@ -1500,13 +1510,13 @@
         }
       }
     },
-    "/remove_course_member": {
+    "/api/remove_course_member": {
       "delete": {
         "tags": [
           "Курсы"
         ],
         "summary": "Remove Course Member",
-        "operationId": "remove_course_member_remove_course_member_delete",
+        "operationId": "remove_course_member_api_remove_course_member_delete",
         "security": [
           {
             "HTTPBearer": []
@@ -1588,13 +1598,13 @@
         }
       }
     },
-    "/get_members": {
+    "/api/get_members": {
       "get": {
         "tags": [
           "Курсы"
         ],
         "summary": "Get Members",
-        "operationId": "get_members_get_members_get",
+        "operationId": "get_members_api_get_members_get",
         "security": [
           {
             "HTTPBearer": []
@@ -1622,7 +1632,7 @@
                   "items": {
                     "$ref": "#/components/schemas/CourseMemberResponse"
                   },
-                  "title": "Response Get Members Get Members Get"
+                  "title": "Response Get Members Api Get Members Get"
                 }
               }
             }
@@ -1670,13 +1680,13 @@
         }
       }
     },
-    "/get_modules": {
+    "/api/get_modules": {
       "get": {
         "tags": [
           "Модули"
         ],
         "summary": "Get Modules",
-        "operationId": "get_modules_get_modules_get",
+        "operationId": "get_modules_api_get_modules_get",
         "security": [
           {
             "HTTPBearer": []
@@ -1704,7 +1714,7 @@
                   "items": {
                     "$ref": "#/components/schemas/ModuleResponse"
                   },
-                  "title": "Response Get Modules Get Modules Get"
+                  "title": "Response Get Modules Api Get Modules Get"
                 }
               }
             }
@@ -1752,13 +1762,13 @@
         }
       }
     },
-    "/get_module_data": {
+    "/api/get_module_data": {
       "get": {
         "tags": [
           "Модули"
         ],
         "summary": "Get Module Data",
-        "operationId": "get_module_data_get_module_data_get",
+        "operationId": "get_module_data_api_get_module_data_get",
         "security": [
           {
             "HTTPBearer": []
@@ -1830,13 +1840,13 @@
         }
       }
     },
-    "/create_module": {
+    "/api/create_module": {
       "post": {
         "tags": [
           "Модули"
         ],
         "summary": "Create Module",
-        "operationId": "create_module_create_module_post",
+        "operationId": "create_module_api_create_module_post",
         "requestBody": {
           "content": {
             "application/json": {
@@ -1906,13 +1916,13 @@
         ]
       }
     },
-    "/update_module": {
+    "/api/update_module": {
       "patch": {
         "tags": [
           "Модули"
         ],
         "summary": "Update Module",
-        "operationId": "update_module_update_module_patch",
+        "operationId": "update_module_api_update_module_patch",
         "security": [
           {
             "HTTPBearer": []
@@ -1994,13 +2004,13 @@
         }
       }
     },
-    "/remove_module_member": {
+    "/api/remove_module_member": {
       "delete": {
         "tags": [
           "Модули"
         ],
         "summary": "Remove Module Member",
-        "operationId": "remove_module_member_remove_module_member_delete",
+        "operationId": "remove_module_member_api_remove_module_member_delete",
         "security": [
           {
             "HTTPBearer": []
@@ -2082,13 +2092,13 @@
         }
       }
     },
-    "/get_materials": {
+    "/api/get_materials": {
       "get": {
         "tags": [
           "Уроки и материалы"
         ],
         "summary": "Get Materials",
-        "operationId": "get_materials_get_materials_get",
+        "operationId": "get_materials_api_get_materials_get",
         "security": [
           {
             "HTTPBearer": []
@@ -2160,13 +2170,13 @@
         }
       }
     },
-    "/get_material_data": {
+    "/api/get_material_data": {
       "get": {
         "tags": [
           "Уроки и материалы"
         ],
         "summary": "Get Material Data",
-        "operationId": "get_material_data_get_material_data_get",
+        "operationId": "get_material_data_api_get_material_data_get",
         "security": [
           {
             "HTTPBearer": []
@@ -2238,13 +2248,13 @@
         }
       }
     },
-    "/create_material": {
+    "/api/create_material": {
       "post": {
         "tags": [
           "Уроки и материалы"
         ],
         "summary": "Create Material",
-        "operationId": "create_material_create_material_post",
+        "operationId": "create_material_api_create_material_post",
         "requestBody": {
           "content": {
             "application/json": {
@@ -2314,13 +2324,13 @@
         ]
       }
     },
-    "/update_material": {
+    "/api/update_material": {
       "patch": {
         "tags": [
           "Уроки и материалы"
         ],
         "summary": "Update Material",
-        "operationId": "update_material_update_material_patch",
+        "operationId": "update_material_api_update_material_patch",
         "security": [
           {
             "HTTPBearer": []
@@ -2402,13 +2412,13 @@
         }
       }
     },
-    "/delete_material": {
+    "/api/delete_material": {
       "delete": {
         "tags": [
           "Уроки и материалы"
         ],
         "summary": "Delete Material",
-        "operationId": "delete_material_delete_material_delete",
+        "operationId": "delete_material_api_delete_material_delete",
         "security": [
           {
             "HTTPBearer": []
@@ -2480,13 +2490,13 @@
         }
       }
     },
-    "/get_assignments": {
+    "/api/get_assignments": {
       "get": {
         "tags": [
           "Задания"
         ],
         "summary": "Get Assignments",
-        "operationId": "get_assignments_get_assignments_get",
+        "operationId": "get_assignments_api_get_assignments_get",
         "security": [
           {
             "HTTPBearer": []
@@ -2514,7 +2524,7 @@
                   "items": {
                     "$ref": "#/components/schemas/AssignmentResponse"
                   },
-                  "title": "Response Get Assignments Get Assignments Get"
+                  "title": "Response Get Assignments Api Get Assignments Get"
                 }
               }
             }
@@ -2562,13 +2572,13 @@
         }
       }
     },
-    "/get_assignment_data": {
+    "/api/get_assignment_data": {
       "get": {
         "tags": [
           "Задания"
         ],
         "summary": "Get Assignment Data",
-        "operationId": "get_assignment_data_get_assignment_data_get",
+        "operationId": "get_assignment_data_api_get_assignment_data_get",
         "security": [
           {
             "HTTPBearer": []
@@ -2640,13 +2650,13 @@
         }
       }
     },
-    "/create_assignment": {
+    "/api/create_assignment": {
       "post": {
         "tags": [
           "Задания"
         ],
         "summary": "Create Assignment",
-        "operationId": "create_assignment_create_assignment_post",
+        "operationId": "create_assignment_api_create_assignment_post",
         "requestBody": {
           "content": {
             "application/json": {
@@ -2716,13 +2726,13 @@
         ]
       }
     },
-    "/update_assignment": {
+    "/api/update_assignment": {
       "patch": {
         "tags": [
           "Задания"
         ],
         "summary": "Update Assignment",
-        "operationId": "update_assignment_update_assignment_patch",
+        "operationId": "update_assignment_api_update_assignment_patch",
         "security": [
           {
             "HTTPBearer": []
@@ -2804,13 +2814,13 @@
         }
       }
     },
-    "/delete_assignment": {
+    "/api/delete_assignment": {
       "delete": {
         "tags": [
           "Задания"
         ],
         "summary": "Delete Assignment",
-        "operationId": "delete_assignment_delete_assignment_delete",
+        "operationId": "delete_assignment_api_delete_assignment_delete",
         "security": [
           {
             "HTTPBearer": []
@@ -2882,13 +2892,13 @@
         }
       }
     },
-    "/get_calendar": {
+    "/api/get_calendar": {
       "get": {
         "tags": [
           "Задания"
         ],
         "summary": "Get Calendar",
-        "operationId": "get_calendar_get_calendar_get",
+        "operationId": "get_calendar_api_get_calendar_get",
         "security": [
           {
             "HTTPBearer": []
@@ -2914,7 +2924,7 @@
                 "schema": {
                   "type": "object",
                   "additionalProperties": true,
-                  "title": "Response Get Calendar Get Calendar Get"
+                  "title": "Response Get Calendar Api Get Calendar Get"
                 }
               }
             }
@@ -2962,13 +2972,13 @@
         }
       }
     },
-    "/submit_work": {
+    "/api/submit_work": {
       "post": {
         "tags": [
           "Сдачи и оценки"
         ],
         "summary": "Submit Work",
-        "operationId": "submit_work_submit_work_post",
+        "operationId": "submit_work_api_submit_work_post",
         "requestBody": {
           "content": {
             "application/json": {
@@ -3038,13 +3048,13 @@
         ]
       }
     },
-    "/resubmit_work": {
+    "/api/resubmit_work": {
       "post": {
         "tags": [
           "Сдачи и оценки"
         ],
         "summary": "Resubmit Work",
-        "operationId": "resubmit_work_resubmit_work_post",
+        "operationId": "resubmit_work_api_resubmit_work_post",
         "security": [
           {
             "HTTPBearer": []
@@ -3126,13 +3136,13 @@
         }
       }
     },
-    "/get_submissions": {
+    "/api/get_submissions": {
       "get": {
         "tags": [
           "Сдачи и оценки"
         ],
         "summary": "Get Submissions",
-        "operationId": "get_submissions_get_submissions_get",
+        "operationId": "get_submissions_api_get_submissions_get",
         "security": [
           {
             "HTTPBearer": []
@@ -3221,13 +3231,13 @@
         }
       }
     },
-    "/get_submission_data": {
+    "/api/get_submission_data": {
       "get": {
         "tags": [
           "Сдачи и оценки"
         ],
         "summary": "Get Submission Data",
-        "operationId": "get_submission_data_get_submission_data_get",
+        "operationId": "get_submission_data_api_get_submission_data_get",
         "security": [
           {
             "HTTPBearer": []
@@ -3299,13 +3309,13 @@
         }
       }
     },
-    "/grade_submission": {
+    "/api/grade_submission": {
       "post": {
         "tags": [
           "Сдачи и оценки"
         ],
         "summary": "Grade Submission",
-        "operationId": "grade_submission_grade_submission_post",
+        "operationId": "grade_submission_api_grade_submission_post",
         "security": [
           {
             "HTTPBearer": []
@@ -3387,13 +3397,13 @@
         }
       }
     },
-    "/return_submission": {
+    "/api/return_submission": {
       "post": {
         "tags": [
           "Сдачи и оценки"
         ],
         "summary": "Return Submission",
-        "operationId": "return_submission_return_submission_post",
+        "operationId": "return_submission_api_return_submission_post",
         "security": [
           {
             "HTTPBearer": []
@@ -3481,13 +3491,13 @@
         }
       }
     },
-    "/get_grades": {
+    "/api/get_grades": {
       "get": {
         "tags": [
           "Сдачи и оценки"
         ],
         "summary": "Get Grades",
-        "operationId": "get_grades_get_grades_get",
+        "operationId": "get_grades_api_get_grades_get",
         "security": [
           {
             "HTTPBearer": []
@@ -3532,7 +3542,7 @@
                   "items": {
                     "$ref": "#/components/schemas/GradeResponse"
                   },
-                  "title": "Response Get Grades Get Grades Get"
+                  "title": "Response Get Grades Api Get Grades Get"
                 }
               }
             }
@@ -3580,13 +3590,13 @@
         }
       }
     },
-    "/get_groups": {
+    "/api/get_groups": {
       "get": {
         "tags": [
           "Команды"
         ],
         "summary": "Get Groups",
-        "operationId": "get_groups_get_groups_get",
+        "operationId": "get_groups_api_get_groups_get",
         "security": [
           {
             "HTTPBearer": []
@@ -3614,7 +3624,7 @@
                   "items": {
                     "$ref": "#/components/schemas/TeamResponse"
                   },
-                  "title": "Response Get Groups Get Groups Get"
+                  "title": "Response Get Groups Api Get Groups Get"
                 }
               }
             }
@@ -3662,13 +3672,13 @@
         }
       }
     },
-    "/create_group": {
+    "/api/create_group": {
       "post": {
         "tags": [
           "Команды"
         ],
         "summary": "Create Group",
-        "operationId": "create_group_create_group_post",
+        "operationId": "create_group_api_create_group_post",
         "requestBody": {
           "content": {
             "application/json": {
@@ -3738,13 +3748,13 @@
         ]
       }
     },
-    "/get_team_members": {
+    "/api/get_team_members": {
       "get": {
         "tags": [
           "Команды"
         ],
         "summary": "Get Team Members",
-        "operationId": "get_team_members_get_team_members_get",
+        "operationId": "get_team_members_api_get_team_members_get",
         "security": [
           {
             "HTTPBearer": []
@@ -3772,7 +3782,7 @@
                   "items": {
                     "$ref": "#/components/schemas/CourseMemberResponse"
                   },
-                  "title": "Response Get Team Members Get Team Members Get"
+                  "title": "Response Get Team Members Api Get Team Members Get"
                 }
               }
             }
@@ -3820,13 +3830,13 @@
         }
       }
     },
-    "/update_group": {
+    "/api/update_group": {
       "patch": {
         "tags": [
           "Команды"
         ],
         "summary": "Update Group",
-        "operationId": "update_group_update_group_patch",
+        "operationId": "update_group_api_update_group_patch",
         "security": [
           {
             "HTTPBearer": []
@@ -3908,13 +3918,13 @@
         }
       }
     },
-    "/delete_group": {
+    "/api/delete_group": {
       "delete": {
         "tags": [
           "Команды"
         ],
         "summary": "Delete Group",
-        "operationId": "delete_group_delete_group_delete",
+        "operationId": "delete_group_api_delete_group_delete",
         "security": [
           {
             "HTTPBearer": []
@@ -3986,14 +3996,14 @@
         }
       }
     },
-    "/upload_file": {
+    "/api/upload_file": {
       "post": {
         "tags": [
           "Файлы"
         ],
         "summary": "Upload File",
         "description": "Регистрация внешней ссылки на файл (не S3).",
-        "operationId": "upload_file_upload_file_post",
+        "operationId": "upload_file_api_upload_file_post",
         "requestBody": {
           "content": {
             "application/json": {
@@ -4063,14 +4073,14 @@
         ]
       }
     },
-    "/get_file": {
+    "/api/get_file": {
       "get": {
         "tags": [
           "Файлы"
         ],
         "summary": "Get File",
         "description": "Получение метаданных файла.",
-        "operationId": "get_file_get_file_get",
+        "operationId": "get_file_api_get_file_get",
         "security": [
           {
             "HTTPBearer": []
@@ -4142,14 +4152,14 @@
         }
       }
     },
-    "/delete_file": {
+    "/api/delete_file": {
       "delete": {
         "tags": [
           "Файлы"
         ],
         "summary": "Delete File",
         "description": "Удаление файла из базы данных и физическое удаление из S3 (если файл хранился в S3).",
-        "operationId": "delete_file_delete_file_delete",
+        "operationId": "delete_file_api_delete_file_delete",
         "security": [
           {
             "HTTPBearer": []
@@ -4221,14 +4231,14 @@
         }
       }
     },
-    "/create_file_upload": {
+    "/api/create_file_upload": {
       "post": {
         "tags": [
           "Файлы"
         ],
         "summary": "Create File Upload",
         "description": "Инициализация загрузки файла в S3 (получение presigned POST url).",
-        "operationId": "create_file_upload_create_file_upload_post",
+        "operationId": "create_file_upload_api_create_file_upload_post",
         "requestBody": {
           "content": {
             "application/json": {
@@ -4298,14 +4308,14 @@
         ]
       }
     },
-    "/complete_file_upload": {
+    "/api/complete_file_upload": {
       "post": {
         "tags": [
           "Файлы"
         ],
         "summary": "Complete File Upload",
         "description": "Подтверждение загрузки в S3 после завершения передачи клиентом.",
-        "operationId": "complete_file_upload_complete_file_upload_post",
+        "operationId": "complete_file_upload_api_complete_file_upload_post",
         "security": [
           {
             "HTTPBearer": []
@@ -4377,14 +4387,14 @@
         }
       }
     },
-    "/get_file_download": {
+    "/api/get_file_download": {
       "get": {
         "tags": [
           "Файлы"
         ],
         "summary": "Get File Download",
         "description": "Получение presigned ссылки на скачивание файла из S3.",
-        "operationId": "get_file_download_get_file_download_get",
+        "operationId": "get_file_download_api_get_file_download_get",
         "security": [
           {
             "HTTPBearer": []
@@ -4456,13 +4466,13 @@
         }
       }
     },
-    "/app": {
+    "/": {
       "get": {
         "tags": [
           "Приложение"
         ],
-        "summary": "Frontend",
-        "operationId": "frontend_app_get",
+        "summary": "Spa Root",
+        "operationId": "spa_root__get",
         "responses": {
           "200": {
             "description": "Собранный frontend",
@@ -4472,6 +4482,64 @@
           },
           "422": {
             "description": "Неверный формат запроса",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Frontend ещё не собран",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/{full_path}": {
+      "get": {
+        "tags": [
+          "Приложение"
+        ],
+        "summary": "Spa Fallback",
+        "operationId": "spa_fallback__full_path__get",
+        "parameters": [
+          {
+            "name": "full_path",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Full Path"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Собранный frontend или статический файл",
+            "content": {
+              "text/html": {}
+            }
+          },
+          "422": {
+            "description": "Неверный формат запроса",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Маршрут API или ресурс не найден",
             "content": {
               "application/json": {
                 "schema": {
@@ -4514,6 +4582,31 @@
           "is_active"
         ],
         "title": "AccountStatusResponse"
+      },
+      "AlreadyMemberErrorResponse": {
+        "properties": {
+          "detail": {
+            "type": "string",
+            "title": "Detail"
+          },
+          "discipline_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Discipline Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "detail"
+        ],
+        "title": "AlreadyMemberErrorResponse"
       },
       "AssignmentCreateRequest": {
         "properties": {
@@ -5251,7 +5344,7 @@
           "invite_code": {
             "type": "string",
             "title": "Invite Code",
-            "description": "Legacy-код генерируется сервером; для вступления используйте create_invitation"
+            "description": "Код приглашения курса, генерируемый сервером (8 символов [A-HJ-KM-NP-Z2-9])"
           }
         },
         "type": "object",
@@ -5266,6 +5359,163 @@
           "invite_code"
         ],
         "title": "CourseCreatedResponse"
+      },
+      "CourseDataResponse": {
+        "properties": {
+          "title": {
+            "type": "string",
+            "maxLength": 255,
+            "minLength": 1,
+            "title": "Title",
+            "description": "Название курса/предмета"
+          },
+          "discipline_type": {
+            "type": "string",
+            "enum": [
+              "module",
+              "core",
+              "elective"
+            ],
+            "title": "Discipline Type",
+            "description": "Тип: модуль программы, общевузовский, электив",
+            "default": "module"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "draft",
+              "published",
+              "archived"
+            ],
+            "title": "Status",
+            "description": "Статус: черновик, опубликован, архив",
+            "default": "draft"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description",
+            "description": "Описание курса и требований"
+          },
+          "ends_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ends At",
+            "description": "Дата окончания курса для авто-архивации"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "module_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Module Id"
+          },
+          "author_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Author Id"
+          },
+          "cover_file_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cover File Id"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "updated_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated At"
+          },
+          "role": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "owner",
+                  "teacher",
+                  "student"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Role"
+          },
+          "invite_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Invite Code"
+          },
+          "author_first_name": {
+            "type": "string",
+            "title": "Author First Name"
+          },
+          "author_last_name": {
+            "type": "string",
+            "title": "Author Last Name"
+          }
+        },
+        "type": "object",
+        "required": [
+          "title",
+          "id",
+          "module_id",
+          "author_id",
+          "cover_file_id",
+          "created_at",
+          "updated_at",
+          "author_first_name",
+          "author_last_name"
+        ],
+        "title": "CourseDataResponse"
       },
       "CourseItem": {
         "properties": {
@@ -5401,6 +5651,14 @@
               }
             ],
             "title": "Team Id"
+          },
+          "author_first_name": {
+            "type": "string",
+            "title": "Author First Name"
+          },
+          "author_last_name": {
+            "type": "string",
+            "title": "Author Last Name"
           }
         },
         "type": "object",
@@ -5411,7 +5669,9 @@
           "author_id",
           "cover_file_id",
           "created_at",
-          "updated_at"
+          "updated_at",
+          "author_first_name",
+          "author_last_name"
         ],
         "title": "CourseItem"
       },
@@ -6364,9 +6624,28 @@
       "InvitationAcceptance": {
         "properties": {
           "invitation_id": {
-            "type": "string",
-            "format": "uuid",
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Invitation Id"
+          },
+          "discipline_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Discipline Id"
           },
           "module_id": {
             "anyOf": [
@@ -6403,7 +6682,6 @@
         },
         "type": "object",
         "required": [
-          "invitation_id",
           "module_id",
           "course_ids",
           "role",

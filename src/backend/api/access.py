@@ -2,15 +2,18 @@
 
 from fastapi import HTTPException
 from backend.db import methods
-from backend.api.dependencies import check_is_teacher_or_admin
+from backend.api.dependencies import check_is_teacher_or_admin, resolve_course_role
 
 
 async def course_access(conn, user, course_id):
     course = await methods.get_discipline_by_id(conn, course_id)
     if course is None:
         raise HTTPException(404, "Курс не найден")
-    staff = await check_is_teacher_or_admin(conn, user, course_id)
     members = await methods.get_discipline_members(conn, course_id)
+    role = await resolve_course_role(
+        conn, user["id"], course_id, course=course, members=members
+    )
+    staff = bool(user.get("is_admin")) or role in ("owner", "teacher")
     member = next(
         (
             m

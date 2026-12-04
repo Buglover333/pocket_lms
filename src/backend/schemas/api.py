@@ -34,6 +34,10 @@ class ErrorResponse(BaseModel):
     detail: str
 
 
+class AlreadyMemberErrorResponse(ErrorResponse):
+    discipline_id: UUID | None = None
+
+
 class AuthRequest(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
@@ -68,6 +72,15 @@ class CourseItem(DisciplineResponse):
         default=None, validation_alias=AliasChoices("role", "member_role")
     )
     team_id: UUID | None = None
+    author_first_name: str
+    author_last_name: str
+
+
+class CourseDataResponse(DisciplineResponse):
+    role: MemberRole | None = None
+    invite_code: str | None = None
+    author_first_name: str
+    author_last_name: str
 
 
 class CourseCreateRequest(DisciplineBase):
@@ -80,7 +93,7 @@ class CourseCreateRequest(DisciplineBase):
 
 class CourseCreatedResponse(DisciplineResponse):
     invite_code: str = Field(
-        description="Legacy-код генерируется сервером; для вступления используйте create_invitation"
+        description="Код приглашения курса, генерируемый сервером (8 символов [A-HJ-KM-NP-Z2-9])"
     )
 
 

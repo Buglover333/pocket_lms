@@ -210,7 +210,8 @@ class AnalystContractTests(unittest.TestCase):
                 headers=self.headers,
             )
             self.assertEqual(read.status_code, 200, read.text)
-            self.assertNotIn("invite_code", read.json())
+            self.assertEqual(read.json()["invite_code"], r.json()["invite_code"])
+            self.assertEqual(read.json()["role"], "owner")
             self.assertNotIn("lessons", read.json())
 
     def test_module_data_retains_only_selected_courses_without_codes(self):

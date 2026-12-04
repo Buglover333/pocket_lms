@@ -279,8 +279,13 @@ async def create_discipline(
 async def get_discipline_by_id(
     conn: psycopg.AsyncConnection, discipline_id: UUID
 ) -> dict | None:
-    """Возвращает курс по ID."""
-    query = "SELECT * FROM disciplines WHERE id = %s;"
+    """Возвращает курс по ID вместе с именем и фамилией автора."""
+    query = """
+        SELECT d.*, u.first_name AS author_first_name, u.last_name AS author_last_name
+        FROM disciplines d
+        JOIN users u ON u.id = d.author_id
+        WHERE d.id = %s;
+    """
     async with conn.cursor(row_factory=dict_row) as cur:
         await cur.execute(query, (discipline_id,))
         return await cur.fetchone()
@@ -289,8 +294,8 @@ async def get_discipline_by_id(
 async def get_discipline_by_invite_code(
     conn: psycopg.AsyncConnection, invite_code: str
 ) -> dict | None:
-    """Находит курс по коду приглашения (для записи студентов)."""
-    query = "SELECT * FROM disciplines WHERE invite_code = %s;"
+    """Находит курс по коду приглашения (без учёта регистра)."""
+    query = "SELECT * FROM disciplines WHERE upper(invite_code) = upper(%s);"
     async with conn.cursor(row_factory=dict_row) as cur:
         await cur.execute(query, (invite_code,))
         return await cur.fetchone()
@@ -491,13 +496,35 @@ async def get_discipline_members_with_profiles(
         return await cur.fetchall()
 
 
+def determine_course_role(
+    user_id: UUID,
+    course: dict[str, Any],
+    members: list[dict[str, Any]],
+    module: dict[str, Any] | None = None,
+) -> str | None:
+    """Единый источник правды для вычисления роли пользователя в курсе."""
+    if course.get("author_id") == user_id:
+        return "owner"
+    if module is not None and module.get("curator_id") == user_id:
+        return "owner"
+    for member in members:
+        if member["user_id"] == user_id and member.get("status") == "active":
+            return member.get("role")
+    return None
+
+
 async def get_user_disciplines(
     conn, user_id: UUID, *, active_only: bool = False
 ) -> list[dict]:
     query = """
-        SELECT d.*, CASE WHEN d.author_id=%s OR m.curator_id=%s THEN 'owner' ELSE dm.role END AS member_role,
+        SELECT d.*,
+            u.first_name AS author_first_name,
+            u.last_name AS author_last_name,
+            CASE WHEN d.author_id=%s OR m.curator_id=%s THEN 'owner' ELSE dm.role END AS member_role,
             COALESCE(dm.status,'active') AS member_status, dm.team_id
-        FROM disciplines d LEFT JOIN modules m ON m.id=d.module_id
+        FROM disciplines d
+        JOIN users u ON u.id=d.author_id
+        LEFT JOIN modules m ON m.id=d.module_id
         LEFT JOIN discipline_members dm ON dm.discipline_id=d.id AND dm.user_id=%s
         WHERE d.author_id=%s OR m.curator_id=%s OR (dm.user_id=%s
     """

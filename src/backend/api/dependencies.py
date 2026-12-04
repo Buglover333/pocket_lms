@@ -72,6 +72,35 @@ async def require_current_user(user_id: UUID, user: AuthUser) -> dict[str, Any]:
 CurrentUser = Annotated[dict[str, Any], Depends(require_current_user)]
 
 
+async def resolve_course_role(
+    conn: psycopg.AsyncConnection,
+    user_id: UUID,
+    discipline_id: UUID,
+    *,
+    course: dict[str, Any] | None = None,
+    members: list[dict[str, Any]] | None = None,
+) -> str | None:
+    """Единый helper для определения роли пользователя в курсе."""
+    course_row = course or await methods.get_discipline_by_id(conn, discipline_id)
+    if course_row is None:
+        return None
+    if course_row.get("author_id") == user_id:
+        return "owner"
+    module = (
+        await methods.get_module_by_id(conn, course_row["module_id"])
+        if course_row.get("module_id")
+        else None
+    )
+    if module and module.get("curator_id") == user_id:
+        return "owner"
+    course_members = (
+        members
+        if members is not None
+        else await methods.get_discipline_members(conn, discipline_id)
+    )
+    return methods.determine_course_role(user_id, course_row, course_members, module)
+
+
 async def check_is_teacher_or_admin(
     conn: psycopg.AsyncConnection,
     user: dict[str, Any],
@@ -85,17 +114,5 @@ async def check_is_teacher_or_admin(
             conn, user["id"], active_only=True
         )
         return any(d.get("member_role") in ("owner", "teacher") for d in disciplines)
-    course = await methods.get_discipline_by_id(conn, discipline_id)
-    if course and course.get("author_id") == user["id"]:
-        return True
-    if course and course.get("module_id"):
-        module = await methods.get_module_by_id(conn, course["module_id"])
-        if module and module["curator_id"] == user["id"]:
-            return True
-    members = await methods.get_discipline_members(conn, discipline_id)
-    return any(
-        m["user_id"] == user["id"]
-        and m.get("role") in ("owner", "teacher")
-        and m.get("status") == "active"
-        for m in members
-    )
+    role = await resolve_course_role(conn, user["id"], discipline_id)
+    return role in ("owner", "teacher")

@@ -114,7 +114,8 @@ class MessageResponse(SuccessResponse):
 
 
 class InvitationAcceptance(BaseModel):
-    invitation_id: UUID
+    invitation_id: UUID | None = None
+    discipline_id: UUID | None = None
     module_id: UUID | None
     course_ids: list[UUID]
     role: Literal["student", "teacher"]

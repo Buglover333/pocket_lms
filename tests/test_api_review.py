@@ -262,15 +262,18 @@ class APIReviewTests(unittest.TestCase):
         self.setup_course()
         params = {'course_id': self.course}
         self.db.execute('UPDATE lessons SET is_published=false WHERE id=%s', (self.lesson,))
-        for h, count in ((self.headers, 0), (self.teacher_headers, 1)):
+        for h, count, expected_role in ((self.headers, 0, 'student'), (self.teacher_headers, 1, 'owner')):
             course = self.client.get('/get_course_data', params=params, headers=h)
             materials = self.client.get('/get_materials', params=params, headers=h)
             self.assertEqual(course.status_code, 200, course.text)
             self.assertEqual(materials.status_code, 200, materials.text)
-            self.assertEqual(course.status_code,200,course.text)
-            self.assertNotIn('lessons',course.json())
-            self.assertNotIn('invite_code',course.json())
-            self.assertEqual(len(materials.json()['items']),count)
+            self.assertNotIn('lessons', course.json())
+            self.assertEqual(course.json()['role'], expected_role)
+            if expected_role == 'student':
+                self.assertIsNone(course.json()['invite_code'])
+            else:
+                self.assertTrue(course.json()['invite_code'])
+            self.assertEqual(len(materials.json()['items']), count)
         self.db.execute("UPDATE disciplines SET status='draft' WHERE id=%s", (self.course,))
         self.assert_error(self.client.get('/get_course_data', params=params, headers=self.headers), 403)
         self.assertEqual(self.client.get('/get_course_data', params=params, headers=self.teacher_headers).status_code, 200)

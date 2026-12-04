@@ -1,3 +1,4 @@
+import axios from 'axios';
 import {
   createContext,
   useCallback,
@@ -58,6 +59,7 @@ export function AuthProvider({
   );
   const [user, setUser] = useState<UserProfile | null>(null);
   const pathnameRef = useRef(location.pathname);
+  const activeLogoutPromiseRef = useRef<Promise<void> | null>(null);
 
   useEffect(() => {
     pathnameRef.current = location.pathname;
@@ -96,18 +98,35 @@ export function AuthProvider({
     }
   }, []);
 
-  const logout = useCallback(async (): Promise<void> => {
-    try {
-      if (tokenStore.getAccessToken()) {
-        await logoutRequest();
-      }
-    } catch {
-      // Clear local auth state even if the session was already revoked server-side.
-    } finally {
-      tokenStore.clearSession();
-      setUser(null);
-      setStatus('unauthenticated');
+  const logout = useCallback((): Promise<void> => {
+    if (activeLogoutPromiseRef.current) {
+      return activeLogoutPromiseRef.current;
     }
+
+    const promise = (async () => {
+      let shouldClearSession = false;
+      try {
+        await logoutRequest();
+        shouldClearSession = true;
+      } catch (error) {
+        if (axios.isAxiosError(error) && error.response?.status === 401) {
+          shouldClearSession = true;
+        } else {
+          throw error;
+        }
+      } finally {
+        if (shouldClearSession) {
+          tokenStore.clearSession();
+          setUser(null);
+          setStatus('unauthenticated');
+        }
+      }
+    })().finally(() => {
+      activeLogoutPromiseRef.current = null;
+    });
+
+    activeLogoutPromiseRef.current = promise;
+    return promise;
   }, []);
 
   useEffect(() => {

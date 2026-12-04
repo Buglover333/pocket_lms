@@ -210,9 +210,11 @@ class APIContractTests(unittest.TestCase):
         self.assertCountEqual([item["id"] for item in items], included)
         for item in items:
             self.assertEqual(set(item), {"id", "module_id", "author_id", "title", "discipline_type", "status",
-                                         "description", "cover_file_id", "ends_at", "role", "team_id", "created_at", "updated_at"})
+                                         "description", "cover_file_id", "ends_at", "role", "team_id",
+                                         "author_first_name", "author_last_name", "created_at", "updated_at"})
         first = next(item for item in items if item["id"] == included[0])
         self.assertEqual((first["role"], first["team_id"]), ("student", str(team_id)))
+        self.assertEqual((first["author_first_name"], first["author_last_name"]), (self.other["first_name"], self.other["last_name"]))
         response = self.get("/get_modules")
         self.assertEqual(response.status_code, 200, response.text)
         self.assertEqual([m["id"] for m in response.json()], [str(module)])

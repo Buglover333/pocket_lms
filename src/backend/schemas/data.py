@@ -70,6 +70,14 @@ class ModuleResponse(ModuleBase):
 DisciplineType = Literal["module", "core", "elective"]
 DisciplineStatus = Literal["draft", "published", "archived"]
 
+INVITE_CODE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
+INVITE_CODE_LENGTH = 8
+
+
+def generate_invite_code() -> str:
+    """Генерирует короткий читаемый код курса без неоднозначных символов (0/O, 1/I/L)."""
+    return "".join(secrets.choice(INVITE_CODE_ALPHABET) for _ in range(INVITE_CODE_LENGTH))
+
 
 class DisciplineBase(BaseModel):
     title: str = Field(
@@ -97,10 +105,10 @@ class DisciplineCreateRequest(DisciplineBase):
         ..., description="ID создателя курса (защита от курсов-сирот)"
     )
     invite_code: str = Field(
-        default_factory=lambda: secrets.token_urlsafe(24),
+        default_factory=generate_invite_code,
         min_length=1,
         max_length=32,
-        description="Совместимое поле курса; для записи создайте отдельное приглашение",
+        description="Код приглашения курса (8 символов [A-HJ-KM-NP-Z2-9])",
     )
     module_id: UUID | None = Field(
         None,

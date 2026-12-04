@@ -62,10 +62,13 @@ async def accept(conn, digest, uid):
         conn, "SELECT * FROM invitations WHERE token_hash=%s FOR UPDATE", (digest,)
     )
     if not inv:
-        return None, "invalid"
+        return None, "not_found"
     from datetime import datetime
 
     if inv["revoked_at"] or inv["expires_at"] <= datetime.now(UTC):
+        return None, "invalid"
+    ids = await course_ids(conn, inv["id"])
+    if not ids:
         return None, "invalid"
     previous = await one(
         conn,
@@ -75,16 +78,14 @@ async def accept(conn, digest, uid):
     if previous:
         return {
             "invitation_id": inv["id"],
+            "discipline_id": ids[0] if len(ids) == 1 else None,
             "module_id": inv["module_id"],
-            "course_ids": await course_ids(conn, inv["id"]),
+            "course_ids": ids,
             "role": inv["role"],
             "already_accepted": True,
         }, None
     if inv["uses"] >= inv["max_uses"]:
         return None, "full"
-    ids = await course_ids(conn, inv["id"])
-    if not ids:
-        return None, "invalid"
     inviter = await one(
         conn,
         "SELECT id,is_admin FROM users WHERE id=%s AND is_active",
@@ -92,10 +93,16 @@ async def accept(conn, digest, uid):
     )
     if not inviter:
         return None, "invalid"
+    courses = {}
+    for cid in ids:
+        course = await one(conn, "SELECT * FROM disciplines WHERE id=%s", (cid,))
+        if not course or course["status"] != "published":
+            return None, "course_unavailable"
+        courses[cid] = course
     if not inviter["is_admin"]:
         # Removing a teacher also removes authority from their outstanding invitations.
         for cid in ids:
-            course = await one(conn, "SELECT * FROM disciplines WHERE id=%s", (cid,))
+            course = courses[cid]
             if course["module_id"]:
                 allowed = await module_teacher(
                     conn, course["module_id"], inv["created_by"]
@@ -134,11 +141,78 @@ async def accept(conn, digest, uid):
     await event(conn, uid, "invitation_accepted", inv["id"])
     return {
         "invitation_id": inv["id"],
+        "discipline_id": ids[0] if len(ids) == 1 else None,
         "module_id": inv["module_id"],
         "course_ids": ids,
         "role": inv["role"],
         "already_accepted": False,
     }, None
+
+
+async def accept_course_code(conn, code: str, uid):
+    normalized = code.strip().upper()
+    if not normalized:
+        return None, "not_found", None
+    course = await one(
+        conn, "SELECT * FROM disciplines WHERE upper(invite_code)=%s", (normalized,)
+    )
+    if not course:
+        return None, "not_found", None
+    if course["status"] != "published":
+        return None, "course_unavailable", course["id"]
+    module = (
+        await one(
+            conn, "SELECT curator_id FROM modules WHERE id=%s", (course["module_id"],)
+        )
+        if course["module_id"]
+        else None
+    )
+    member = await one(
+        conn,
+        "SELECT * FROM discipline_members WHERE discipline_id=%s AND user_id=%s FOR UPDATE",
+        (course["id"], uid),
+    )
+    if (
+        (member and member["status"] == "active")
+        or course["author_id"] == uid
+        or (module and module["curator_id"] == uid)
+    ):
+        return None, "already_member", course["id"]
+    if member:
+        if member["status"] == "left":
+            return None, "excluded", course["id"]
+        await conn.execute(
+            """UPDATE discipline_members
+               SET status='active', role='student', team_id=NULL, enrolled_at=now()
+               WHERE id=%s""",
+            (member["id"],),
+        )
+    else:
+        row = await one(
+            conn,
+            """INSERT INTO discipline_members(discipline_id,user_id,role,status)
+               VALUES (%s,%s,'student','active')
+               ON CONFLICT(discipline_id,user_id) DO UPDATE
+               SET status='active', role='student', team_id=NULL, enrolled_at=now()
+               WHERE discipline_members.status <> 'left'
+               RETURNING id""",
+            (course["id"], uid),
+        )
+        if not row:
+            return None, "excluded", course["id"]
+    await event(conn, uid, "course_joined_by_code", course["id"])
+    return (
+        {
+            "invitation_id": None,
+            "discipline_id": course["id"],
+            "module_id": course["module_id"],
+            "course_ids": [course["id"]],
+            "role": "student",
+            "already_accepted": False,
+        },
+        None,
+        course["id"],
+    )
 
 
 async def revoke(conn, invitation_id, actor):

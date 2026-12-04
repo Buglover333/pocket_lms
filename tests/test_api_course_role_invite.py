@@ -206,7 +206,8 @@ class CourseRoleAndInviteTests(unittest.TestCase):
         self.assertEqual(owner_conflict.status_code, 409, owner_conflict.text)
         self.assertEqual(owner_conflict.json()["discipline_id"], published["id"])
 
-        # 5. Re-joining after status='left' restores active student membership without 500
+        # 5. Excluded member (status='left') cannot self-rejoin via static course invite_code -> 403,
+        #    but can rejoin via a new personal invitation from create_invitation -> 200
         remove_resp = self.client.delete(
             "/remove_course_member",
             params={"course_id": published["id"], "member_user_id": self.user["id"]},
@@ -214,19 +215,37 @@ class CourseRoleAndInviteTests(unittest.TestCase):
         )
         self.assertEqual(remove_resp.status_code, 200, remove_resp.text)
 
-        rejoin_resp = self.client.post(
+        rejoin_by_code = self.client.post(
             "/accept_invitation",
             params={"invite_code": published["invite_code"].lower()},
             headers=self.headers,
         )
-        self.assertEqual(rejoin_resp.status_code, 200, rejoin_resp.text)
-        self.assertEqual(rejoin_resp.json()["discipline_id"], published["id"])
-        self.assertEqual(rejoin_resp.json()["role"], "student")
+        self.assert_error(rejoin_by_code, 403)
 
-        courses = self.client.get(
+        courses_after_exclude = self.client.get(
             "/get_courses", params={"user_id": self.user["id"]}, headers=self.headers
         ).json()
-        self.assertIn(published["id"], [c["id"] for c in courses])
+        self.assertNotIn(published["id"], [c["id"] for c in courses_after_exclude])
+
+        inv_resp = self.client.post(
+            "/create_invitation",
+            json={"course_id": published["id"], "role": "student"},
+            headers=self.other_headers,
+        )
+        self.assertEqual(inv_resp.status_code, 201, inv_resp.text)
+        rejoin_by_invite = self.client.post(
+            "/accept_invitation",
+            params={"invite_code": inv_resp.json()["invite_code"]},
+            headers=self.headers,
+        )
+        self.assertEqual(rejoin_by_invite.status_code, 200, rejoin_by_invite.text)
+        self.assertEqual(rejoin_by_invite.json()["discipline_id"], published["id"])
+        self.assertEqual(rejoin_by_invite.json()["role"], "student")
+
+        courses_after_rejoin = self.client.get(
+            "/get_courses", params={"user_id": self.user["id"]}, headers=self.headers
+        ).json()
+        self.assertIn(published["id"], [c["id"] for c in courses_after_rejoin])
 
     def test_openapi_schema_types_for_courses_and_accept_invitation(self):
         spec = app.openapi()

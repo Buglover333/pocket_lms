@@ -179,6 +179,8 @@ async def accept_course_code(conn, code: str, uid):
     ):
         return None, "already_member", course["id"]
     if member:
+        if member["status"] == "left":
+            return None, "excluded", course["id"]
         await conn.execute(
             """UPDATE discipline_members
                SET status='active', role='student', team_id=NULL, enrolled_at=now()
@@ -186,13 +188,18 @@ async def accept_course_code(conn, code: str, uid):
             (member["id"],),
         )
     else:
-        await conn.execute(
+        row = await one(
+            conn,
             """INSERT INTO discipline_members(discipline_id,user_id,role,status)
                VALUES (%s,%s,'student','active')
                ON CONFLICT(discipline_id,user_id) DO UPDATE
-               SET status='active', role='student', team_id=NULL, enrolled_at=now()""",
+               SET status='active', role='student', team_id=NULL, enrolled_at=now()
+               WHERE discipline_members.status <> 'left'
+               RETURNING id""",
             (course["id"], uid),
         )
+        if not row:
+            return None, "excluded", course["id"]
     await event(conn, uid, "course_joined_by_code", course["id"])
     return (
         {

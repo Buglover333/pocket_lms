@@ -185,7 +185,10 @@ async def create_invitation(data: InvitationCreate, user: AuthUser, conn: Connec
     "/accept_invitation",
     response_model=InvitationAcceptance,
     responses={
-        403: {"model": ErrorResponse, "description": "Курс недоступен для записи"},
+        403: {
+            "model": ErrorResponse,
+            "description": "Курс недоступен для записи или пользователь исключён из курса",
+        },
         409: {
             "model": AlreadyMemberErrorResponse,
             "description": "Вы уже участник курса или приглашение исчерпано",
@@ -220,6 +223,11 @@ async def accept_invitation(
                     "detail": "Вы уже являетесь участником этого курса",
                     "discipline_id": str(course_id),
                 },
+            )
+        if error == "excluded":
+            raise HTTPException(
+                403,
+                "Вы были исключены из этого курса. Для возврата запросите новое приглашение у преподавателя",
             )
         if error == "course_unavailable":
             raise HTTPException(

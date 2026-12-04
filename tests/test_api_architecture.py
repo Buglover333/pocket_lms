@@ -1,6 +1,7 @@
 """Проверки разделения HTTP-слоя и работы с базой данных."""
 
 import ast
+import re
 import unittest
 from pathlib import Path
 
@@ -54,10 +55,12 @@ class APIArchitectureTests(unittest.TestCase):
         )
         for module in routers:
             self.assertIsInstance(module.router, APIRouter)
+            prefix = "" if module is frontend else "/api"
             for route in module.router.routes:
                 if isinstance(route, APIRoute):
                     self.assertEqual(route.endpoint.__module__, module.__name__)
-                    paths.add(route.path)
+                    openapi_path = re.sub(r":[^/}]+\}", "}", prefix + route.path)
+                    paths.add(openapi_path)
                     count += 1
         self.assertEqual(count, len(paths))
         self.assertEqual(paths, set(app.openapi()["paths"]))

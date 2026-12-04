@@ -47,7 +47,7 @@ export function extractEndpointPath(url?: string, baseURL?: string): string {
   if (
     normalizedBase &&
     normalizedBase.startsWith('/') &&
-    path.startsWith(normalizedBase)
+    (path === normalizedBase || path.startsWith(`${normalizedBase}/`))
   ) {
     path = path.slice(normalizedBase.length) || '/';
   }

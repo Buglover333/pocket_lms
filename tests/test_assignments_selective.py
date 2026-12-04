@@ -161,7 +161,7 @@ class AssignmentEndpointsTests(unittest.TestCase):
                     with patch("backend.db.methods.create_assignment", return_value=created_mock):
                         with patch("backend.db.methods.set_assignment_targets", return_value=targets_mock):
                             resp = self.client.post(
-                                "/create_assignment",
+                                "/api/create_assignment",
                                 json={
                                     "lesson_id": str(lesson_id),
                                     "title": "Индивидуальное задание",
@@ -189,7 +189,7 @@ class AssignmentEndpointsTests(unittest.TestCase):
             with patch("backend.api.routers.assignments.check_is_teacher_or_admin", return_value=True):
                 with patch("backend.db.methods.resolve_course_member_ids", return_value=([], [unknown_student])):
                     resp = self.client.post(
-                        "/create_assignment",
+                        "/api/create_assignment",
                         json={
                             "lesson_id": str(lesson_id),
                             "title": "Задание",
@@ -235,7 +235,7 @@ class AssignmentEndpointsTests(unittest.TestCase):
                         with patch("backend.db.methods.update_assignment", return_value=updated_mock):
                             with patch("backend.db.methods.set_assignment_targets", return_value=targets_mock):
                                 resp = self.client.patch(
-                                    "/update_assignment",
+                                    "/api/update_assignment",
                                     params={"assignment_id": str(assignment_id)},
                                     json={
                                         "is_published": True,
@@ -276,7 +276,7 @@ class AssignmentEndpointsTests(unittest.TestCase):
                     with patch("backend.db.methods.update_assignment", return_value=updated_mock):
                         with patch("backend.db.methods.clear_assignment_targets") as mock_clear:
                             resp = self.client.patch(
-                                "/update_assignment",
+                                "/api/update_assignment",
                                 params={"assignment_id": str(assignment_id)},
                                 json={"target_type": "all"},
                                 headers={"Authorization": "Bearer dev-token"},

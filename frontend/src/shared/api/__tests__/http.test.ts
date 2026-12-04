@@ -5,6 +5,8 @@ import {
   apiClient,
   CSRF_HEADER_NAME,
   CSRF_HEADER_VALUE,
+  extractEndpointPath,
+  isNonRefreshableEndpoint,
 } from '@/shared/api/http';
 import { tokenStore } from '@/shared/api/tokenStore';
 
@@ -247,5 +249,38 @@ describe('HTTP client 401 refresh queue and loop protection', () => {
         value: originalLocks,
       });
     }
+  });
+
+  it('defaults baseURL to /api and strips /api prefix before checking non-refreshable paths', async () => {
+    expect(apiClient.defaults.baseURL).toBe('/api');
+    expect(extractEndpointPath('/api/auth', '/api')).toBe('/auth');
+    expect(extractEndpointPath('/api/auth/refresh', '/api')).toBe('/auth/refresh');
+    expect(extractEndpointPath('/api/auth/logout', '/api')).toBe('/auth/logout');
+    expect(isNonRefreshableEndpoint('/api/auth', '/api')).toBe(true);
+    expect(isNonRefreshableEndpoint('/api/register', '/api')).toBe(true);
+    expect(isNonRefreshableEndpoint('/api/auth/logout', '/api')).toBe(false);
+
+    let requestedPath: string | null = null;
+    let refreshCalls = 0;
+
+    server.use(
+      http.post('*/api/auth', ({ request }) => {
+        requestedPath = new URL(request.url).pathname;
+        return HttpResponse.json(
+          { detail: 'Неверный email или пароль' },
+          { status: 401 },
+        );
+      }),
+      http.post('*/api/auth/refresh', () => {
+        refreshCalls += 1;
+        return HttpResponse.json({ status: 'should not happen' }, { status: 500 });
+      }),
+    );
+
+    await expect(
+      apiClient.post('/auth', { email: 'a@b.com', password: 'wrong' }),
+    ).rejects.toThrow();
+    expect(requestedPath).toBe('/api/auth');
+    expect(refreshCalls).toBe(0);
   });
 });

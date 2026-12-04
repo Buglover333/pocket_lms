@@ -65,7 +65,7 @@ class AnalystContractTests(unittest.TestCase):
             body = fixtures.APIContractTests.registration(
                 self, email=f"api-{uuid4().hex}@{domain}"
             )
-            r = self.client.post("/register", json=body)
+            r = self.client.post("/api/register", json=body)
             self.assertEqual(r.status_code, 201, r.text)
             self.user_ids.append(UUID(r.json()["id"]))
         for domain in [
@@ -78,7 +78,7 @@ class AnalystContractTests(unittest.TestCase):
             body = fixtures.APIContractTests.registration(
                 self, email=f"api-{uuid4().hex}@{domain}"
             )
-            self.assert_error(self.client.post("/register", json=body), 422)
+            self.assert_error(self.client.post("/api/register", json=body), 422)
 
     def test_existing_external_email_can_still_log_in(self):
         email = f"legacy-{uuid4().hex}@example.com"
@@ -87,7 +87,7 @@ class AnalystContractTests(unittest.TestCase):
         )
         self.assertEqual(
             self.client.post(
-                "/auth", json={"email": email, "password": fixtures.PASSWORD}
+                "/api/auth", json={"email": email, "password": fixtures.PASSWORD}
             ).status_code,
             200,
         )
@@ -95,7 +95,7 @@ class AnalystContractTests(unittest.TestCase):
     def test_profile_middle_name_avatar_and_clear(self):
         fid = self.file()
         r = self.client.patch(
-            "/update_settings",
+            "/api/update_settings",
             json={"middle_name": "  Петровна  ", "avatar_id": str(fid)},
             headers=self.headers,
         )
@@ -103,7 +103,7 @@ class AnalystContractTests(unittest.TestCase):
         self.assertEqual(r.json()["middle_name"], "Петровна")
         self.assertEqual(r.json()["avatar_id"], str(fid))
         r = self.client.patch(
-            "/update_settings",
+            "/api/update_settings",
             json={"middle_name": None, "avatar_id": None},
             headers=self.headers,
         )
@@ -120,7 +120,7 @@ class AnalystContractTests(unittest.TestCase):
         ]:
             self.assert_error(
                 self.client.patch(
-                    "/update_settings",
+                    "/api/update_settings",
                     json={"avatar_id": str(fid)},
                     headers=self.headers,
                 ),
@@ -133,20 +133,20 @@ class AnalystContractTests(unittest.TestCase):
             "UPDATE users SET avatar_id=%s WHERE id=%s", (fid, self.other["id"])
         )
         self.assert_error(
-            self.client.get("/get_file", params={"file_id": fid}, headers=self.headers),
+            self.client.get("/api/get_file", params={"file_id": fid}, headers=self.headers),
             403,
         )
         c = self.course()
         self.member(c)
         self.assertEqual(
             self.client.get(
-                "/get_file", params={"file_id": fid}, headers=self.headers
+                "/api/get_file", params={"file_id": fid}, headers=self.headers
             ).status_code,
             200,
         )
         self.assert_error(
             self.client.delete(
-                "/delete_file", params={"file_id": fid}, headers=self.headers
+                "/api/delete_file", params={"file_id": fid}, headers=self.headers
             ),
             403,
         )
@@ -158,7 +158,7 @@ class AnalystContractTests(unittest.TestCase):
             self.assert_error(
                 self.client.request(
                     "DELETE",
-                    "/delete_account",
+                    "/api/delete_account",
                     json={"current_password": "Wrong123"},
                     headers=h,
                 ),
@@ -166,15 +166,15 @@ class AnalystContractTests(unittest.TestCase):
             )
             r = self.client.request(
                 "DELETE",
-                "/delete_account",
+                "/api/delete_account",
                 json={"current_password": fixtures.PASSWORD},
                 headers=h,
             )
             self.assertEqual(r.status_code, 200, r.text)
             self.assertEqual(r.json(), {"ok": True})
-            self.assert_error(second.get("/auth/sessions", headers=h2), 401)
+            self.assert_error(second.get("/api/auth/sessions", headers=h2), 401)
             self.assert_error(
-                second.post("/auth/refresh", headers={"X-Requested-With": "PocketLMS"}),
+                second.post("/api/auth/refresh", headers={"X-Requested-With": "PocketLMS"}),
                 401,
             )
         self.assertFalse(
@@ -186,7 +186,7 @@ class AnalystContractTests(unittest.TestCase):
     def test_course_create_status_and_server_generated_code(self):
         body = {"author_id": str(self.user["id"]), "title": "Новый"}
         self.assert_error(
-            self.client.post("/create_course", json=body, headers=self.headers), 422
+            self.client.post("/api/create_course", json=body, headers=self.headers), 422
         )
         for field in [
             {"status": "archived"},
@@ -194,18 +194,18 @@ class AnalystContractTests(unittest.TestCase):
         ]:
             self.assert_error(
                 self.client.post(
-                    "/create_course", json={**body, **field}, headers=self.headers
+                    "/api/create_course", json={**body, **field}, headers=self.headers
                 ),
                 422,
             )
         for status in ["draft", "published"]:
             r = self.client.post(
-                "/create_course", json={**body, "status": status}, headers=self.headers
+                "/api/create_course", json={**body, "status": status}, headers=self.headers
             )
             self.assertEqual(r.status_code, 201, r.text)
             self.assertTrue(r.json()["invite_code"])
             read = self.client.get(
-                "/get_course_data",
+                "/api/get_course_data",
                 params={"course_id": r.json()["id"]},
                 headers=self.headers,
             )
@@ -220,7 +220,7 @@ class AnalystContractTests(unittest.TestCase):
         b = self.course(module=m)
         self.member(a)
         r = self.client.get(
-            "/get_module_data", params={"module_id": m["id"]}, headers=self.headers
+            "/api/get_module_data", params={"module_id": m["id"]}, headers=self.headers
         )
         self.assertEqual(r.status_code, 200, r.text)
         self.assertEqual(r.json()["id"], str(m["id"]))
@@ -231,7 +231,7 @@ class AnalystContractTests(unittest.TestCase):
         c = self.course()
         mid = self.member(c)
         r = self.client.get(
-            "/get_members", params={"course_id": c["id"]}, headers=self.headers
+            "/api/get_members", params={"course_id": c["id"]}, headers=self.headers
         )
         self.assertEqual(r.status_code, 200, r.text)
         self.assertIsInstance(r.json(), list)
@@ -254,19 +254,19 @@ class AnalystContractTests(unittest.TestCase):
         inactive = self.create_user()
         self.member(c, inactive, team, status="left")
         r = self.client.get(
-            "/get_team_members", params={"team_id": team}, headers=self.headers
+            "/api/get_team_members", params={"team_id": team}, headers=self.headers
         )
         self.assertEqual(r.status_code, 200, r.text)
         self.assertEqual([u["id"] for u in r.json()], [str(self.user["id"])])
         h = {"Authorization": "Bearer " + self.token(other["id"])}
         self.assert_error(
-            self.client.get("/get_team_members", params={"team_id": team}, headers=h),
+            self.client.get("/api/get_team_members", params={"team_id": team}, headers=h),
             403,
         )
         teacher = {"Authorization": "Bearer " + self.token(self.other["id"])}
         self.assertEqual(
             self.client.get(
-                "/get_team_members", params={"team_id": team}, headers=teacher
+                "/api/get_team_members", params={"team_id": team}, headers=teacher
             ).status_code,
             200,
         )
@@ -277,7 +277,7 @@ class AnalystContractTests(unittest.TestCase):
         lid = self.material(c)
         teacher = {"Authorization": "Bearer " + self.token(self.other["id"])}
         r = self.client.post(
-            "/create_assignment",
+            "/api/create_assignment",
             json={
                 "lesson_id": str(lid),
                 "title": "Выборочно",
@@ -290,13 +290,13 @@ class AnalystContractTests(unittest.TestCase):
         self.assertEqual(r.status_code, 201, r.text)
         aid = r.json()["id"]
         r = self.client.get(
-            "/get_assignments", params={"lesson_id": lid}, headers=self.headers
+            "/api/get_assignments", params={"lesson_id": lid}, headers=self.headers
         )
         self.assertEqual(r.status_code, 200, r.text)
         self.assertIsInstance(r.json(), list)
         for h in [self.headers, teacher]:
             r = self.client.get(
-                "/get_assignment_data", params={"assignment_id": aid}, headers=h
+                "/api/get_assignment_data", params={"assignment_id": aid}, headers=h
             )
             self.assertEqual(r.status_code, 200, r.text)
             self.assertEqual(len(r.json()["targets"]), 0 if h is self.headers else 1)
@@ -310,7 +310,7 @@ class AnalystContractTests(unittest.TestCase):
             (lid,),
         ).fetchone()["id"]
         r = self.client.get(
-            "/get_grades", params={"course_id": c["id"]}, headers=self.headers
+            "/api/get_grades", params={"course_id": c["id"]}, headers=self.headers
         )
         self.assertEqual(r.status_code, 200, r.text)
         self.assertIsNone(r.json()[0]["submission_id"])
@@ -321,7 +321,7 @@ class AnalystContractTests(unittest.TestCase):
             (aid, self.user["id"]),
         )
         r = self.client.get(
-            "/get_grades", params={"course_id": c["id"]}, headers=self.headers
+            "/api/get_grades", params={"course_id": c["id"]}, headers=self.headers
         )
         self.assertEqual(r.status_code, 200, r.text)
         self.assertEqual(r.json()[0]["score"], 87.5)
@@ -333,10 +333,10 @@ class AnalystContractTests(unittest.TestCase):
     def test_mock_credentials_cannot_become_admin(self):
         for token in ["dev-token", "mock-owner", "mock-anything"]:
             h = {"Authorization": "Bearer " + token}
-            self.assert_error(self.client.get("/auth/sessions", headers=h), 401)
+            self.assert_error(self.client.get("/api/auth/sessions", headers=h), 401)
             self.assert_error(
                 self.client.patch(
-                    "/admin/account_status",
+                    "/api/admin/account_status",
                     params={"user_id": self.other["id"]},
                     json={"blocked": True},
                     headers=h,
@@ -344,7 +344,7 @@ class AnalystContractTests(unittest.TestCase):
                 401,
             )
             self.assert_error(
-                self.client.get("/get_file", params={"file_id": uuid4()}, headers=h),
+                self.client.get("/api/get_file", params={"file_id": uuid4()}, headers=h),
                 401,
             )
         self.assertTrue(
@@ -356,20 +356,22 @@ class AnalystContractTests(unittest.TestCase):
     def test_openapi_delete_models_invitation_and_frontend(self):
         paths = app.openapi()["paths"]
         for path in [
-            "/delete_material",
-            "/delete_assignment",
-            "/delete_group",
-            "/delete_file",
+            "/api/delete_material",
+            "/api/delete_assignment",
+            "/api/delete_group",
+            "/api/delete_file",
         ]:
             self.assertTrue(
                 paths[path]["delete"]["responses"]["200"]["content"][
                     "application/json"
                 ]["schema"]["$ref"].endswith("/SuccessResponse")
             )
-        self.assertIn("get", paths["/app"])
-        self.assertNotIn("post", paths["/app"])
+        self.assertIn("get", paths["/"])
+        self.assertNotIn("post", paths["/"])
+        self.assertIn("get", paths["/{full_path}"])
+        self.assertNotIn("/app", paths)
         self.assertTrue(
-            paths["/create_invitation"]["post"]["responses"]["201"]["content"][
+            paths["/api/create_invitation"]["post"]["responses"]["201"]["content"][
                 "application/json"
             ]["schema"]["$ref"].endswith("/InvitationResponse")
         )
@@ -384,7 +386,7 @@ class AnalystContractTests(unittest.TestCase):
         teacher = {"Authorization": "Bearer " + self.token(self.other["id"])}
         for uid in [self.other["id"], self.user["id"]]:
             r = self.client.post(
-                "/create_assignment",
+                "/api/create_assignment",
                 json={
                     "lesson_id": str(lid),
                     "title": "Выборочно",

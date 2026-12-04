@@ -36,7 +36,7 @@ class CourseRoleAndInviteTests(unittest.TestCase):
         owner = owner or self.other
         headers = headers or self.other_headers
         r = self.client.post(
-            "/create_course",
+            "/api/create_course",
             json={"title": title, "author_id": str(owner["id"]), "status": status},
             headers=headers,
         )
@@ -77,7 +77,7 @@ class CourseRoleAndInviteTests(unittest.TestCase):
         )
 
         r = self.client.get(
-            "/get_courses", params={"user_id": self.user["id"]}, headers=self.headers
+            "/api/get_courses", params={"user_id": self.user["id"]}, headers=self.headers
         )
         self.assertEqual(r.status_code, 200, r.text)
         by_id = {item["id"]: item for item in r.json()}
@@ -112,7 +112,7 @@ class CourseRoleAndInviteTests(unittest.TestCase):
         )
 
         owner_resp = self.client.get(
-            "/get_course_data", params={"course_id": course["id"]}, headers=self.other_headers
+            "/api/get_course_data", params={"course_id": course["id"]}, headers=self.other_headers
         )
         self.assertEqual(owner_resp.status_code, 200, owner_resp.text)
         self.assertEqual(owner_resp.json()["role"], "owner")
@@ -121,14 +121,14 @@ class CourseRoleAndInviteTests(unittest.TestCase):
         self.assertEqual(owner_resp.json()["author_last_name"], "Преподаватель")
 
         teacher_resp = self.client.get(
-            "/get_course_data", params={"course_id": course["id"]}, headers=teacher_h
+            "/api/get_course_data", params={"course_id": course["id"]}, headers=teacher_h
         )
         self.assertEqual(teacher_resp.status_code, 200, teacher_resp.text)
         self.assertEqual(teacher_resp.json()["role"], "teacher")
         self.assertEqual(teacher_resp.json()["invite_code"], course["invite_code"])
 
         student_resp = self.client.get(
-            "/get_course_data", params={"course_id": course["id"]}, headers=student_h
+            "/api/get_course_data", params={"course_id": course["id"]}, headers=student_h
         )
         self.assertEqual(student_resp.status_code, 200, student_resp.text)
         self.assertEqual(student_resp.json()["role"], "student")
@@ -144,7 +144,7 @@ class CourseRoleAndInviteTests(unittest.TestCase):
         # 1. Invalid / whitespace-only code -> 404
         for bad_code in ("UNKNOWN9", "   "):
             r = self.client.post(
-                "/accept_invitation",
+                "/api/accept_invitation",
                 params={"invite_code": bad_code},
                 headers=self.headers,
             )
@@ -153,20 +153,20 @@ class CourseRoleAndInviteTests(unittest.TestCase):
         # 2. Draft and archived courses -> 403 (both course invite_code and scoped invitation)
         for closed_course in (draft, archived):
             r = self.client.post(
-                "/accept_invitation",
+                "/api/accept_invitation",
                 params={"invite_code": closed_course["invite_code"]},
                 headers=self.headers,
             )
             self.assert_error(r, 403)
             inv_r = self.client.post(
-                "/create_invitation",
+                "/api/create_invitation",
                 json={"course_id": closed_course["id"], "role": "student"},
                 headers=self.other_headers,
             )
             self.assertEqual(inv_r.status_code, 201, inv_r.text)
             self.assert_error(
                 self.client.post(
-                    "/accept_invitation",
+                    "/api/accept_invitation",
                     params={"invite_code": inv_r.json()["invite_code"]},
                     headers=self.headers,
                 ),
@@ -176,7 +176,7 @@ class CourseRoleAndInviteTests(unittest.TestCase):
         # 3. Successful join with whitespace + lowercase normalization
         raw_input = f"  {published['invite_code'].lower()}  "
         join_resp = self.client.post(
-            "/accept_invitation",
+            "/api/accept_invitation",
             params={"invite_code": raw_input},
             headers=self.headers,
         )
@@ -189,7 +189,7 @@ class CourseRoleAndInviteTests(unittest.TestCase):
 
         # 4. Already active member -> 409 Conflict with discipline_id
         conflict_resp = self.client.post(
-            "/accept_invitation",
+            "/api/accept_invitation",
             params={"invite_code": published["invite_code"]},
             headers=self.headers,
         )
@@ -199,7 +199,7 @@ class CourseRoleAndInviteTests(unittest.TestCase):
 
         # Owner also gets 409 with discipline_id if using own course code
         owner_conflict = self.client.post(
-            "/accept_invitation",
+            "/api/accept_invitation",
             params={"invite_code": published["invite_code"]},
             headers=self.other_headers,
         )
@@ -209,32 +209,32 @@ class CourseRoleAndInviteTests(unittest.TestCase):
         # 5. Excluded member (status='left') cannot self-rejoin via static course invite_code -> 403,
         #    but can rejoin via a new personal invitation from create_invitation -> 200
         remove_resp = self.client.delete(
-            "/remove_course_member",
+            "/api/remove_course_member",
             params={"course_id": published["id"], "member_user_id": self.user["id"]},
             headers=self.other_headers,
         )
         self.assertEqual(remove_resp.status_code, 200, remove_resp.text)
 
         rejoin_by_code = self.client.post(
-            "/accept_invitation",
+            "/api/accept_invitation",
             params={"invite_code": published["invite_code"].lower()},
             headers=self.headers,
         )
         self.assert_error(rejoin_by_code, 403)
 
         courses_after_exclude = self.client.get(
-            "/get_courses", params={"user_id": self.user["id"]}, headers=self.headers
+            "/api/get_courses", params={"user_id": self.user["id"]}, headers=self.headers
         ).json()
         self.assertNotIn(published["id"], [c["id"] for c in courses_after_exclude])
 
         inv_resp = self.client.post(
-            "/create_invitation",
+            "/api/create_invitation",
             json={"course_id": published["id"], "role": "student"},
             headers=self.other_headers,
         )
         self.assertEqual(inv_resp.status_code, 201, inv_resp.text)
         rejoin_by_invite = self.client.post(
-            "/accept_invitation",
+            "/api/accept_invitation",
             params={"invite_code": inv_resp.json()["invite_code"]},
             headers=self.headers,
         )
@@ -243,7 +243,7 @@ class CourseRoleAndInviteTests(unittest.TestCase):
         self.assertEqual(rejoin_by_invite.json()["role"], "student")
 
         courses_after_rejoin = self.client.get(
-            "/get_courses", params={"user_id": self.user["id"]}, headers=self.headers
+            "/api/get_courses", params={"user_id": self.user["id"]}, headers=self.headers
         ).json()
         self.assertIn(published["id"], [c["id"] for c in courses_after_rejoin])
 
@@ -263,7 +263,7 @@ class CourseRoleAndInviteTests(unittest.TestCase):
         invite_anyof = course_data["invite_code"]["anyOf"]
         self.assertEqual({item["type"] for item in invite_anyof}, {"string", "null"})
 
-        accept_409 = spec["paths"]["/accept_invitation"]["post"]["responses"]["409"][
+        accept_409 = spec["paths"]["/api/accept_invitation"]["post"]["responses"]["409"][
             "content"
         ]["application/json"]["schema"]["$ref"]
         self.assertTrue(accept_409.endswith("/AlreadyMemberErrorResponse"))

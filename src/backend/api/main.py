@@ -1,6 +1,6 @@
 """Точка сборки приложения: общие настройки и подключение роутеров."""
 
-from fastapi import FastAPI
+from fastapi import APIRouter, FastAPI
 from fastapi.exceptions import RequestValidationError
 from fastapi.staticfiles import StaticFiles
 
@@ -26,6 +26,7 @@ app = FastAPI(
 )
 app.add_exception_handler(RequestValidationError, validation_error)
 
+api_router = APIRouter(prefix="/api")
 for router in (
     auth.router,
     users.router,
@@ -36,9 +37,9 @@ for router in (
     submissions.router,
     teams.router,
     files.router,
-    frontend.router,
 ):
-    app.include_router(router)
+    api_router.include_router(router)
+app.include_router(api_router)
 
 if (frontend.FRONTEND_DIR / "assets").is_dir():
     app.mount(
@@ -46,6 +47,8 @@ if (frontend.FRONTEND_DIR / "assets").is_dir():
         StaticFiles(directory=frontend.FRONTEND_DIR / "assets"),
         name="assets",
     )
+
+app.include_router(frontend.router)
 
 
 @app.middleware("http")

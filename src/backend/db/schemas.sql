@@ -76,7 +76,8 @@ CREATE TABLE IF NOT EXISTS lessons (
 -- 7. ТАБЛИЦА: assignments (Задания / лабораторные работы)
 CREATE TABLE IF NOT EXISTS assignments (
     id                   UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    lesson_id            UUID NOT NULL REFERENCES lessons(id) ON DELETE CASCADE,
+    discipline_id        UUID NOT NULL REFERENCES disciplines(id) ON DELETE CASCADE,
+    lesson_id            UUID NULL REFERENCES lessons(id) ON DELETE SET NULL,
     title                VARCHAR(255) NOT NULL,
     description_markdown TEXT NOT NULL,
     target_type          VARCHAR(32) NOT NULL DEFAULT 'all' CHECK (target_type IN ('all', 'selective')),
@@ -88,6 +89,40 @@ CREATE TABLE IF NOT EXISTS assignments (
     created_at           TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at           TIMESTAMPTZ NULL
 );
+
+CREATE INDEX IF NOT EXISTS idx_assignments_discipline ON assignments (discipline_id);
+CREATE INDEX IF NOT EXISTS idx_assignments_discipline_due_date ON assignments (discipline_id, due_date);
+
+CREATE OR REPLACE FUNCTION sync_and_validate_assignment_discipline()
+RETURNS TRIGGER AS $$
+DECLARE
+    v_lesson_discipline_id UUID;
+BEGIN
+    IF NEW.lesson_id IS NOT NULL THEN
+        SELECT discipline_id
+        INTO v_lesson_discipline_id
+        FROM lessons
+        WHERE id = NEW.lesson_id;
+
+        IF v_lesson_discipline_id IS NOT NULL THEN
+            IF NEW.discipline_id IS NULL THEN
+                NEW.discipline_id := v_lesson_discipline_id;
+            ELSIF NEW.discipline_id <> v_lesson_discipline_id THEN
+                RAISE EXCEPTION 'Lesson % belongs to discipline %, not %',
+                    NEW.lesson_id, v_lesson_discipline_id, NEW.discipline_id
+                    USING ERRCODE = 'check_violation';
+            END IF;
+        END IF;
+    END IF;
+    RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+
+DROP TRIGGER IF EXISTS trg_assignments_sync_discipline ON assignments;
+CREATE TRIGGER trg_assignments_sync_discipline
+    BEFORE INSERT OR UPDATE OF discipline_id, lesson_id ON assignments
+    FOR EACH ROW
+    EXECUTE FUNCTION sync_and_validate_assignment_discipline();
 
 -- 8. ТАБЛИЦА: assignment_targets (Персональная выдача заданий конкретным студентам)
 CREATE TABLE IF NOT EXISTS assignment_targets (

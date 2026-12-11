@@ -5,6 +5,7 @@ from typing import Annotated, Any
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi.responses import RedirectResponse, StreamingResponse
 
 from backend.api.access import file_access, material_access, submission_access
 from backend.api.dependencies import Connection, get_current_user
@@ -18,6 +19,10 @@ from backend.schemas.api import (
 )
 from backend.schemas.data import FileCreateRequest, FileResponse
 from backend.schemas.identity import SuccessResponse
+from backend.services.file_validation import (
+    build_content_disposition,
+    validate_file_metadata,
+)
 
 router = APIRouter(tags=["Файлы"], responses=PROTECTED_ERRORS)
 
@@ -103,13 +108,19 @@ async def create_file_upload(
     conn: Connection,
 ) -> dict[str, Any]:
     """Инициализация загрузки файла в S3 (получение presigned POST url)."""
+    display_name, safe_name, _, effective_mime, _ = validate_file_metadata(
+        data.file_name, data.mime_type
+    )
     await attachment_write_access(conn, user, data.lesson_id, data.submission_id)
-    key = f"uploads/{user['id']}/{uuid4().hex}"
-    bucket, signed = await to_thread(storage.upload_url, key, data.mime_type)
+    key = f"uploads/{user['id']}/{uuid4().hex}_{safe_name}"
+    bucket, signed = await to_thread(storage.upload_url, key, effective_mime)
+    payload = data.model_dump()
+    payload["file_name"] = display_name
+    payload["mime_type"] = effective_mime
     record = await methods.create_file(
         conn,
         FileCreateRequest(
-            **data.model_dump(),
+            **payload,
             uploader_id=user["id"],
             url=f"s3://{bucket}/{key}",
             meta={
@@ -168,3 +179,45 @@ async def get_file_download(
         storage.download_url, meta["bucket"], meta["key"], record.get("file_name")
     )
     return {"download_url": url, "expires_in": storage.TTL}
+
+
+@router.get("/files/{file_id}/download")
+async def download_file(
+    file_id: UUID,
+    user: CurrentUser = None,
+    conn: Connection = None,
+):
+    """Скачивание файла через бэкенд с безопасными заголовками Content-Disposition и nosniff."""
+    record = await file_access(conn, user, file_id)
+    meta = record.get("meta") or {}
+    if meta.get("storage") != "s3":
+        return RedirectResponse(
+            url=record["url"],
+            status_code=status.HTTP_307_TEMPORARY_REDIRECT,
+            headers={"X-Content-Type-Options": "nosniff"},
+        )
+    if meta.get("upload_status") != "ready":
+        raise HTTPException(409, "Загрузка файла ещё не подтверждена")
+    body, content_type, content_length = await to_thread(
+        storage.get_object_stream, meta["bucket"], meta["key"]
+    )
+
+    def stream_chunks():
+        try:
+            yield from body.iter_chunks(chunk_size=65536)
+        finally:
+            body.close()
+
+    headers = {
+        "Content-Disposition": build_content_disposition(
+            record.get("file_name") or "file"
+        ),
+        "X-Content-Type-Options": "nosniff",
+    }
+    if content_length is not None:
+        headers["Content-Length"] = str(content_length)
+    return StreamingResponse(
+        stream_chunks(),
+        media_type=record.get("mime_type") or content_type,
+        headers=headers,
+    )

@@ -2504,12 +2504,36 @@
         ],
         "parameters": [
           {
+            "name": "course_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Course Id"
+            }
+          },
+          {
             "name": "lesson_id",
             "in": "query",
-            "required": true,
+            "required": false,
             "schema": {
-              "type": "string",
-              "format": "uuid",
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
               "title": "Lesson Id"
             }
           }
@@ -2522,7 +2546,7 @@
                 "schema": {
                   "type": "array",
                   "items": {
-                    "$ref": "#/components/schemas/AssignmentResponse"
+                    "$ref": "#/components/schemas/CourseAssignmentItem"
                   },
                   "title": "Response Get Assignments Api Get Assignments Get"
                 }
@@ -3231,6 +3255,89 @@
         }
       }
     },
+    "/api/assignments/{assignment_id}/submissions": {
+      "get": {
+        "tags": [
+          "Сдачи и оценки"
+        ],
+        "summary": "Get Assignment Submissions",
+        "description": "Список всех активных студентов курса по заданию (включая статус not_submitted).",
+        "operationId": "get_assignment_submissions_api_assignments__assignment_id__submissions_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "assignment_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Assignment Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/AssignmentStudentSubmissionResponse"
+                  },
+                  "title": "Response Get Assignment Submissions Api Assignments  Assignment Id  Submissions Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Неверный формат запроса",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Требуется авторизация",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Запрошены данные другого пользователя",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Пользователь не найден",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/get_submission_data": {
       "get": {
         "tags": [
@@ -3325,11 +3432,52 @@
           {
             "name": "submission_id",
             "in": "query",
-            "required": true,
+            "required": false,
             "schema": {
-              "type": "string",
-              "format": "uuid",
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
               "title": "Submission Id"
+            }
+          },
+          {
+            "name": "assignment_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Assignment Id"
+            }
+          },
+          {
+            "name": "student_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Student Id"
             }
           }
         ],
@@ -4466,6 +4614,83 @@
         }
       }
     },
+    "/api/files/{file_id}/download": {
+      "get": {
+        "tags": [
+          "Файлы"
+        ],
+        "summary": "Download File",
+        "description": "Скачивание файла через бэкенд с безопасными заголовками Content-Disposition и nosniff.",
+        "operationId": "download_file_api_files__file_id__download_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "file_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "File Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Неверный формат запроса",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Требуется авторизация",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Запрошены данные другого пользователя",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Пользователь не найден",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/": {
       "get": {
         "tags": [
@@ -4677,11 +4902,31 @@
             "description": "Опубликовано ли задание",
             "default": true
           },
+          "discipline_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Discipline Id",
+            "description": "ID курса, к которому привязано задание (обязателен, если не указан lesson_id)"
+          },
           "lesson_id": {
-            "type": "string",
-            "format": "uuid",
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Lesson Id",
-            "description": "К какому уроку привязано задание"
+            "description": "К какому уроку привязано задание (опционально)"
           },
           "student_ids": {
             "anyOf": [
@@ -4703,8 +4948,7 @@
         "type": "object",
         "required": [
           "title",
-          "description_markdown",
-          "lesson_id"
+          "description_markdown"
         ],
         "title": "AssignmentCreateRequest"
       },
@@ -4814,9 +5058,28 @@
             "format": "uuid",
             "title": "Id"
           },
+          "discipline_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Discipline Id"
+          },
           "lesson_id": {
-            "type": "string",
-            "format": "uuid",
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Lesson Id"
           },
           "created_at": {
@@ -4858,10 +5121,145 @@
           "title",
           "description_markdown",
           "id",
-          "lesson_id",
           "created_at"
         ],
         "title": "AssignmentResponse"
+      },
+      "AssignmentStudentSubmissionResponse": {
+        "properties": {
+          "user_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "User Id"
+          },
+          "first_name": {
+            "type": "string",
+            "title": "First Name"
+          },
+          "last_name": {
+            "type": "string",
+            "title": "Last Name"
+          },
+          "middle_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Middle Name"
+          },
+          "email": {
+            "type": "string",
+            "title": "Email"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "not_submitted",
+              "draft",
+              "submitted",
+              "in_review",
+              "graded",
+              "returned"
+            ],
+            "title": "Status"
+          },
+          "submission_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Submission Id"
+          },
+          "submitted_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Submitted At"
+          },
+          "is_late": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Is Late"
+          },
+          "score": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Score"
+          },
+          "feedback": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Feedback"
+          },
+          "graded_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Graded At"
+          },
+          "file": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SubmissionFileSummary"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "user_id",
+          "first_name",
+          "last_name",
+          "email",
+          "status"
+        ],
+        "title": "AssignmentStudentSubmissionResponse",
+        "description": "Статус сдачи студента курса на проверке задания (включая not_submitted)."
       },
       "AssignmentTargetProfileResponse": {
         "properties": {
@@ -4918,11 +5316,24 @@
       },
       "AssignmentUpdateRequest": {
         "properties": {
+          "lesson_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lesson Id"
+          },
           "title": {
             "anyOf": [
               {
                 "type": "string",
-                "maxLength": 255
+                "maxLength": 255,
+                "minLength": 1
               },
               {
                 "type": "null"
@@ -5141,6 +5552,205 @@
           "current_password"
         ],
         "title": "ChangePassword"
+      },
+      "CourseAssignmentItem": {
+        "properties": {
+          "title": {
+            "type": "string",
+            "maxLength": 255,
+            "minLength": 1,
+            "title": "Title",
+            "description": "Название задания / лабораторной"
+          },
+          "description_markdown": {
+            "type": "string",
+            "title": "Description Markdown",
+            "description": "ТЗ и требования в Markdown"
+          },
+          "target_type": {
+            "type": "string",
+            "enum": [
+              "all",
+              "selective"
+            ],
+            "title": "Target Type",
+            "description": "all (всем) | selective (выборочно)",
+            "default": "all"
+          },
+          "is_team_work": {
+            "type": "boolean",
+            "title": "Is Team Work",
+            "description": "Командное задание (True) или индивидуальное (False)",
+            "default": false
+          },
+          "max_score": {
+            "type": "integer",
+            "exclusiveMinimum": 0.0,
+            "title": "Max Score",
+            "description": "Максимальный балл (> 0)",
+            "default": 100
+          },
+          "due_date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Due Date",
+            "description": "Дедлайн сдачи"
+          },
+          "template_file_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Template File Id",
+            "description": "Шаблон / методичка из files"
+          },
+          "is_published": {
+            "type": "boolean",
+            "title": "Is Published",
+            "description": "Опубликовано ли задание",
+            "default": true
+          },
+          "created_by": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created By"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "discipline_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Discipline Id"
+          },
+          "lesson_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lesson Id"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "updated_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated At"
+          },
+          "student_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Student Ids",
+            "description": "Список ID студентов, которым персонально назначено задание"
+          },
+          "submission_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Submission Id"
+          },
+          "submission_status": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "not_submitted",
+                  "draft",
+                  "submitted",
+                  "in_review",
+                  "graded",
+                  "returned"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Submission Status"
+          },
+          "score": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Score"
+          }
+        },
+        "type": "object",
+        "required": [
+          "title",
+          "description_markdown",
+          "id",
+          "created_at"
+        ],
+        "title": "CourseAssignmentItem",
+        "description": "Элемент списка заданий курса; для студента содержит статус его сдачи и оценку."
       },
       "CourseCreateRequest": {
         "properties": {
@@ -6388,7 +6998,7 @@
           },
           "size_bytes": {
             "type": "integer",
-            "maximum": 52428800.0,
+            "maximum": 26214400.0,
             "exclusiveMinimum": 0.0,
             "title": "Size Bytes"
           },
@@ -6589,7 +7199,7 @@
             "default": "graded"
           },
           "score": {
-            "type": "number",
+            "type": "integer",
             "minimum": 0.0,
             "title": "Score"
           },
@@ -6606,17 +7216,22 @@
             "description": "Рецензия / разбор ошибок преподавателем"
           },
           "grader_id": {
-            "type": "string",
-            "format": "uuid",
-            "title": "Grader Id",
-            "description": "Преподаватель, выставивший оценку"
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Grader Id"
           }
         },
         "additionalProperties": false,
         "type": "object",
         "required": [
-          "score",
-          "grader_id"
+          "score"
         ],
         "title": "GradeSubmissionRequest",
         "description": "Оценивание; возврат выполняется отдельным /return_submission."
@@ -7474,6 +8089,58 @@
           "files"
         ],
         "title": "SubmissionDataResponse"
+      },
+      "SubmissionFileSummary": {
+        "properties": {
+          "file_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "File Id"
+          },
+          "file_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "File Name"
+          },
+          "size_bytes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Size Bytes"
+          },
+          "mime_type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mime Type"
+          },
+          "download_url": {
+            "type": "string",
+            "title": "Download Url"
+          }
+        },
+        "type": "object",
+        "required": [
+          "file_id",
+          "download_url"
+        ],
+        "title": "SubmissionFileSummary"
       },
       "SubmissionResponse": {
         "properties": {

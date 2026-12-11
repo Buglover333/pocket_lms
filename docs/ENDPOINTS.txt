@@ -40,6 +40,7 @@ GET /api/get_calendar — Get Calendar
 POST /api/submit_work — Submit Work
 POST /api/resubmit_work — Resubmit Work
 GET /api/get_submissions — Get Submissions
+GET /api/assignments/{assignment_id}/submissions — Get Assignment Submissions
 GET /api/get_submission_data — Get Submission Data
 POST /api/grade_submission — Grade Submission
 POST /api/return_submission — Return Submission
@@ -55,6 +56,7 @@ DELETE /api/delete_file — Delete File
 POST /api/create_file_upload — Create File Upload
 POST /api/complete_file_upload — Complete File Upload
 GET /api/get_file_download — Get File Download
+GET /api/files/{file_id}/download — Download File
 GET / — Spa Root
 GET /{full_path} — Spa Fallback
 

@@ -1,14 +1,17 @@
 """Private S3 objects; signed URLs are created only after application access checks."""
 import os
-import re
-import urllib.parse
 import boto3
 from botocore.config import Config
 from botocore.exceptions import BotoCoreError, ClientError
 from fastapi import HTTPException
 
+from backend.services.file_validation import (
+    MAX_FILE_SIZE_BYTES,
+    build_content_disposition,
+)
+
 TTL = 300
-MAX_SIZE = 50 * 1024 * 1024
+MAX_SIZE = MAX_FILE_SIZE_BYTES
 
 
 def configuration():
@@ -73,15 +76,7 @@ def download_url(bucket: str, key: str, filename: str | None = None) -> str:
             raise HTTPException(403, 'Недопустимое хранилище')
         params: dict[str, str] = {'Bucket': bucket, 'Key': key}
         if filename:
-            clean_filename = re.sub(r'[\r\n\x00-\x1f]', '', filename)
-            safe_ascii = clean_filename.encode('ascii', 'ignore').decode('ascii').replace('\\', '_').replace('"', '_').strip()
-            if not safe_ascii or safe_ascii.startswith('.'):
-                safe_ascii = f'file{safe_ascii}'
-            encoded_name = urllib.parse.quote(clean_filename)
-            if clean_filename.isascii() and '"' not in clean_filename and '\\' not in clean_filename:
-                params['ResponseContentDisposition'] = f'attachment; filename="{safe_ascii}"'
-            else:
-                params['ResponseContentDisposition'] = f'attachment; filename="{safe_ascii}"; filename*=UTF-8\'\'{encoded_name}'
+            params['ResponseContentDisposition'] = build_content_disposition(filename)
         return client.generate_presigned_url('get_object', Params=params, ExpiresIn=TTL)
     except (BotoCoreError, ClientError) as exc:
         raise HTTPException(503, 'Хранилище недоступно') from exc
@@ -98,6 +93,26 @@ def verify_upload(bucket: str, key: str, expected_size: int, mime_type: str) -> 
     except ClientError as exc:
         if exc.response.get('Error', {}).get('Code') in ('404', 'NoSuchKey', 'NotFound'):
             raise HTTPException(409, 'Файл ещё не загружен') from exc
+        raise HTTPException(503, 'Хранилище недоступно') from exc
+    except BotoCoreError as exc:
+        raise HTTPException(503, 'Хранилище недоступно') from exc
+
+
+def get_object_stream(bucket: str, key: str):
+    """Fetch an S3 object body stream and metadata for proxied downloads."""
+    try:
+        client, configured_bucket = configuration()
+        if bucket != configured_bucket:
+            raise HTTPException(403, 'Недопустимое хранилище')
+        response = client.get_object(Bucket=bucket, Key=key)
+        return (
+            response['Body'],
+            response.get('ContentType') or 'application/octet-stream',
+            response.get('ContentLength'),
+        )
+    except ClientError as exc:
+        if exc.response.get('Error', {}).get('Code') in ('404', 'NoSuchKey', 'NotFound'):
+            raise HTTPException(404, 'Файл не найден в хранилище') from exc
         raise HTTPException(503, 'Хранилище недоступно') from exc
     except BotoCoreError as exc:
         raise HTTPException(503, 'Хранилище недоступно') from exc

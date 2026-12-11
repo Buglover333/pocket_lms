@@ -54,6 +54,7 @@
 | POST | `/api/submit_work` | Submit Work |
 | POST | `/api/resubmit_work` | Resubmit Work |
 | GET | `/api/get_submissions` | Get Submissions |
+| GET | `/api/assignments/{assignment_id}/submissions` | Get Assignment Submissions |
 | GET | `/api/get_submission_data` | Get Submission Data |
 | POST | `/api/grade_submission` | Grade Submission |
 | POST | `/api/return_submission` | Return Submission |
@@ -69,6 +70,7 @@
 | POST | `/api/create_file_upload` | Create File Upload |
 | POST | `/api/complete_file_upload` | Complete File Upload |
 | GET | `/api/get_file_download` | Get File Download |
+| GET | `/api/files/{file_id}/download` | Download File |
 | GET | `/` | Spa Root |
 | GET | `/{full_path}` | Spa Fallback |
 
@@ -1168,13 +1170,14 @@ Get Assignments
 
 | Параметр | Где | Тип | Обязателен |
 |---|---|---|---|
-| `lesson_id` | query | uuid | Да |
+| `course_id` | query | uuid / null | Нет |
+| `lesson_id` | query | uuid / null | Нет |
 
 JSON-тело не передаётся.
 
 Успешный ответ: HTTP 200.
 
-Схема ответа: `array<AssignmentResponse>`.
+Схема ответа: `array<CourseAssignmentItem>`.
 
 Пример формы ответа (синтетический):
 
@@ -1185,7 +1188,6 @@ JSON-тело не передаётся.
     "description_markdown": "Пример",
     "is_published": true,
     "id": "00000000-0000-4000-8000-000000000001",
-    "lesson_id": "00000000-0000-4000-8000-000000000001",
     "created_at": "2026-10-25T12:00:00Z"
   }
 ]
@@ -1216,7 +1218,6 @@ JSON-тело не передаётся.
     "description_markdown": "Пример",
     "is_published": true,
     "id": "00000000-0000-4000-8000-000000000001",
-    "lesson_id": "00000000-0000-4000-8000-000000000001",
     "created_at": "2026-10-25T12:00:00Z"
   },
   "targets": [
@@ -1253,7 +1254,8 @@ Create Assignment
 | `due_date` | date-time / null | Нет | Дедлайн сдачи |
 | `template_file_id` | uuid / null | Нет | Шаблон / методичка из files |
 | `is_published` | boolean | Нет | Опубликовано ли задание |
-| `lesson_id` | uuid | Да | К какому уроку привязано задание |
+| `discipline_id` | uuid / null | Нет | ID курса, к которому привязано задание (обязателен, если не указан lesson_id) |
+| `lesson_id` | uuid / null | Нет | К какому уроку привязано задание (опционально) |
 | `student_ids` | array<uuid> / null | Нет | Список ID студентов (user_id или member_id) для назначения при target_type='selective' |
 
 Пример тела запроса:
@@ -1262,8 +1264,7 @@ Create Assignment
 {
   "title": "Пример",
   "description_markdown": "Пример",
-  "is_published": true,
-  "lesson_id": "00000000-0000-4000-8000-000000000001"
+  "is_published": true
 }
 ```
 
@@ -1279,7 +1280,6 @@ Create Assignment
   "description_markdown": "Пример",
   "is_published": true,
   "id": "00000000-0000-4000-8000-000000000001",
-  "lesson_id": "00000000-0000-4000-8000-000000000001",
   "created_at": "2026-10-25T12:00:00Z"
 }
 ```
@@ -1298,6 +1298,7 @@ Update Assignment
 
 | Поле | Тип | Обязательно | Описание |
 |---|---|---|---|
+| `lesson_id` | uuid / null | Нет |  |
 | `title` | string / null | Нет |  |
 | `description_markdown` | string / null | Нет |  |
 | `target_type` | string / null | Нет |  |
@@ -1328,7 +1329,6 @@ Update Assignment
   "description_markdown": "Пример",
   "is_published": true,
   "id": "00000000-0000-4000-8000-000000000001",
-  "lesson_id": "00000000-0000-4000-8000-000000000001",
   "created_at": "2026-10-25T12:00:00Z"
 }
 ```
@@ -1529,6 +1529,36 @@ JSON-тело не передаётся.
 
 Ошибки: 401 — нет/недействителен токен; 403 — нет доступа; 404 — объект не найден; 422 — неверные входные данные. Для завершения загрузки и повторной сдачи также возможен 409. Для S3 без конфигурации — 503. Конкретные применимые ошибки описаны в обработчиках.
 
+## GET /api/assignments/{assignment_id}/submissions
+
+Список всех активных студентов курса по заданию (включая статус not_submitted).
+
+| Параметр | Где | Тип | Обязателен |
+|---|---|---|---|
+| `assignment_id` | path | uuid | Да |
+
+JSON-тело не передаётся.
+
+Успешный ответ: HTTP 200.
+
+Схема ответа: `array<AssignmentStudentSubmissionResponse>`.
+
+Пример формы ответа (синтетический):
+
+```json
+[
+  {
+    "user_id": "00000000-0000-4000-8000-000000000001",
+    "first_name": "Анна",
+    "last_name": "Иванова",
+    "email": "student@mail.ru",
+    "status": "not_submitted"
+  }
+]
+```
+
+Ошибки: 401 — нет/недействителен токен; 403 — нет доступа; 404 — объект не найден; 422 — неверные входные данные. Для завершения загрузки и повторной сдачи также возможен 409. Для S3 без конфигурации — 503. Конкретные применимые ошибки описаны в обработчиках.
+
 ## GET /api/get_submission_data
 
 Get Submission Data
@@ -1585,23 +1615,24 @@ Grade Submission
 
 | Параметр | Где | Тип | Обязателен |
 |---|---|---|---|
-| `submission_id` | query | uuid | Да |
+| `submission_id` | query | uuid / null | Нет |
+| `assignment_id` | query | uuid / null | Нет |
+| `student_id` | query | uuid / null | Нет |
 
 Поля JSON:
 
 | Поле | Тип | Обязательно | Описание |
 |---|---|---|---|
 | `status` | string | Нет |  |
-| `score` | number | Да |  |
+| `score` | integer | Да |  |
 | `feedback` | string / null | Нет | Рецензия / разбор ошибок преподавателем |
-| `grader_id` | uuid | Да | Преподаватель, выставивший оценку |
+| `grader_id` | uuid / null | Нет |  |
 
 Пример тела запроса:
 
 ```json
 {
-  "score": 1,
-  "grader_id": "00000000-0000-4000-8000-000000000001"
+  "score": 1
 }
 ```
 
@@ -2071,6 +2102,20 @@ JSON-тело не передаётся.
   "expires_in": 1
 }
 ```
+
+Ошибки: 401 — нет/недействителен токен; 403 — нет доступа; 404 — объект не найден; 422 — неверные входные данные. Для завершения загрузки и повторной сдачи также возможен 409. Для S3 без конфигурации — 503. Конкретные применимые ошибки описаны в обработчиках.
+
+## GET /api/files/{file_id}/download
+
+Скачивание файла через бэкенд с безопасными заголовками Content-Disposition и nosniff.
+
+| Параметр | Где | Тип | Обязателен |
+|---|---|---|---|
+| `file_id` | path | uuid | Да |
+
+JSON-тело не передаётся.
+
+Успешный ответ: HTTP 200.
 
 Ошибки: 401 — нет/недействителен токен; 403 — нет доступа; 404 — объект не найден; 422 — неверные входные данные. Для завершения загрузки и повторной сдачи также возможен 409. Для S3 без конфигурации — 503. Конкретные применимые ошибки описаны в обработчиках.
 

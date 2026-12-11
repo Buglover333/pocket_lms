@@ -415,9 +415,20 @@ class AssignmentBase(BaseModel):
     )
     is_published: bool = Field(default=True, description="Опубликовано ли задание")
 
+    @field_validator("title", mode="before")
+    @classmethod
+    def clean_title(cls, value: object) -> object:
+        return value.strip() if isinstance(value, str) else value
+
 
 class AssignmentCreateRequest(AssignmentBase):
-    lesson_id: UUID = Field(..., description="К какому уроку привязано задание")
+    discipline_id: UUID | None = Field(
+        default=None,
+        description="ID курса, к которому привязано задание (обязателен, если не указан lesson_id)",
+    )
+    lesson_id: UUID | None = Field(
+        default=None, description="К какому уроку привязано задание (опционально)"
+    )
     student_ids: list[UUID] | None = Field(
         default=None,
         description="Список ID студентов (user_id или member_id) для назначения при target_type='selective'",
@@ -434,9 +445,16 @@ class AssignmentCreateRequest(AssignmentBase):
                     data["student_ids"] = data["member_ids"]
         return data
 
+    @model_validator(mode="after")
+    def require_course_or_lesson(self) -> "AssignmentCreateRequest":
+        if self.discipline_id is None and self.lesson_id is None:
+            raise ValueError("Необходимо указать discipline_id (или lesson_id)")
+        return self
+
 
 class AssignmentUpdateRequest(BaseModel):
-    title: str | None = Field(None, max_length=255)
+    lesson_id: UUID | None = None
+    title: str | None = Field(None, min_length=1, max_length=255)
     description_markdown: str | None = None
     target_type: AssignmentTargetType | None = None
     is_team_work: bool | None = None
@@ -448,6 +466,16 @@ class AssignmentUpdateRequest(BaseModel):
         default=None,
         description="Список ID студентов (user_id или member_id) для назначения при target_type='selective'",
     )
+
+    @field_validator("title", mode="before")
+    @classmethod
+    def clean_title(cls, value: object) -> object:
+        if isinstance(value, str):
+            stripped = value.strip()
+            if not stripped:
+                raise ValueError("Название задания не может быть пустым")
+            return stripped
+        return value
 
     @model_validator(mode="before")
     @classmethod
@@ -464,7 +492,8 @@ class AssignmentUpdateRequest(BaseModel):
 class AssignmentResponse(AssignmentBase):
     created_by: UUID | None = None
     id: UUID
-    lesson_id: UUID
+    discipline_id: UUID | None = None
+    lesson_id: UUID | None = None
     created_at: datetime
     updated_at: datetime | None = None
     student_ids: list[UUID] | None = Field(

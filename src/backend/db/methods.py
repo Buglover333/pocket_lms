@@ -674,16 +674,21 @@ async def create_assignment(
     *,
     created_by: UUID | None = None,
 ) -> dict:
-    """Создать задание к уроку."""
+    """Создать задание в курсе (с опциональной привязкой к уроку)."""
     query = """
         INSERT INTO assignments (
-            lesson_id, title, description_markdown, target_type,
+            discipline_id, lesson_id, title, description_markdown, target_type,
             is_team_work, max_score, due_date, template_file_id, is_published, created_by
         )
-        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+        VALUES (
+            COALESCE(%s, (SELECT discipline_id FROM lessons WHERE id = %s)),
+            %s, %s, %s, %s, %s, %s, %s, %s, %s, %s
+        )
         RETURNING *;
     """
     values = (
+        data.discipline_id,
+        data.lesson_id,
         data.lesson_id,
         data.title,
         data.description_markdown,
@@ -720,16 +725,102 @@ async def get_assignments_by_lesson(
         return await cur.fetchall()
 
 
+async def get_assignments_by_discipline(
+    conn: psycopg.AsyncConnection,
+    discipline_id: UUID,
+    *,
+    user_id: UUID | None = None,
+    staff: bool = False,
+    lesson_id: UUID | None = None,
+) -> list[dict]:
+    """Список заданий курса (включая самостоятельные с lesson_id IS NULL) за один SQL-запрос."""
+    if staff or user_id is None:
+        query = """
+            SELECT a.*,
+                   NULL::uuid AS submission_id,
+                   NULL::text AS submission_status,
+                   NULL::numeric AS score
+            FROM assignments a
+            WHERE a.discipline_id = %s
+        """
+        params: list[Any] = [discipline_id]
+        if lesson_id is not None:
+            query += " AND a.lesson_id = %s"
+            params.append(lesson_id)
+            query += " ORDER BY a.created_at ASC, a.id ASC;"
+        else:
+            query += " ORDER BY a.due_date ASC NULLS LAST, a.created_at ASC, a.id ASC;"
+    else:
+        query = """
+            SELECT a.*,
+                   s.id AS submission_id,
+                   COALESCE(s.status, 'not_submitted') AS submission_status,
+                   s.score AS score
+            FROM assignments a
+            LEFT JOIN lessons l ON l.id = a.lesson_id
+            LEFT JOIN LATERAL (
+                SELECT sub.id, sub.status, sub.score
+                FROM submissions sub
+                WHERE sub.assignment_id = a.id
+                  AND (
+                      sub.submitted_by = %s
+                      OR (
+                          a.is_team_work = TRUE
+                          AND sub.team_id IS NOT NULL
+                          AND EXISTS (
+                              SELECT 1
+                              FROM discipline_members dm
+                              JOIN teams t ON t.id = dm.team_id
+                              WHERE dm.user_id = %s
+                                AND dm.discipline_id = a.discipline_id
+                                AND dm.status = 'active'
+                                AND dm.team_id = sub.team_id
+                                AND t.discipline_id = a.discipline_id
+                          )
+                      )
+                  )
+                ORDER BY sub.attempt_number DESC, sub.submitted_at DESC, sub.id DESC
+                LIMIT 1
+            ) s ON TRUE
+            WHERE a.discipline_id = %s
+              AND a.is_published = TRUE
+              AND (l.id IS NULL OR l.is_published = TRUE)
+              AND (
+                  a.target_type = 'all'
+                  OR EXISTS (
+                      SELECT 1
+                      FROM assignment_targets atg
+                      JOIN discipline_members target ON target.id = atg.member_id
+                      WHERE atg.assignment_id = a.id
+                        AND target.user_id = %s
+                        AND target.discipline_id = a.discipline_id
+                        AND target.status = 'active'
+                  )
+              )
+        """
+        params = [user_id, user_id, discipline_id, user_id]
+        if lesson_id is not None:
+            query += " AND a.lesson_id = %s"
+            params.append(lesson_id)
+            query += " ORDER BY a.created_at ASC, a.id ASC;"
+        else:
+            query += " ORDER BY a.due_date ASC NULLS LAST, a.created_at ASC, a.id ASC;"
+
+    async with conn.cursor(row_factory=dict_row) as cur:
+        await cur.execute(query, params)
+        return await cur.fetchall()
+
+
 async def get_discipline_deadlines(
     conn: psycopg.AsyncConnection, discipline_id: UUID
 ) -> list[dict]:
-    """Задания с дедлайнами для отображения в Календаре."""
+    """Задания с дедлайнами для отображения в Календаре (включая задания без урока)."""
     query = """
-        SELECT a.id, a.lesson_id, a.title, a.due_date, a.max_score, a.is_team_work, l.title AS lesson_title
+        SELECT a.id, a.discipline_id, a.lesson_id, a.title, a.due_date, a.max_score, a.is_team_work, l.title AS lesson_title
         FROM assignments a
-        JOIN lessons l ON a.lesson_id = l.id
-        WHERE l.discipline_id = %s AND a.due_date IS NOT NULL AND a.is_published = TRUE
-        ORDER BY a.due_date ASC;
+        LEFT JOIN lessons l ON a.lesson_id = l.id
+        WHERE a.discipline_id = %s AND a.due_date IS NOT NULL AND a.is_published = TRUE
+        ORDER BY a.due_date ASC, a.id ASC;
     """
     async with conn.cursor(row_factory=dict_row) as cur:
         await cur.execute(query, (discipline_id,))
@@ -929,6 +1020,35 @@ async def get_submission_by_id(
         return await cur.fetchone()
 
 
+async def lock_submission_for_update(
+    conn: psycopg.AsyncConnection, submission_id: UUID
+) -> dict | None:
+    """Заблокировать строку сдачи FOR UPDATE перед проверкой статуса и изменением файлов."""
+    query = "SELECT * FROM submissions WHERE id = %s FOR UPDATE;"
+    async with conn.cursor(row_factory=dict_row) as cur:
+        await cur.execute(query, (submission_id,))
+        return await cur.fetchone()
+
+
+async def count_submission_files(
+    conn: psycopg.AsyncConnection, submission_id: UUID
+) -> int:
+    """Количество файлов (включая pending), уже привязанных к сдаче."""
+    query = "SELECT count(*) AS n FROM files WHERE submission_id = %s;"
+    async with conn.cursor(row_factory=dict_row) as cur:
+        await cur.execute(query, (submission_id,))
+        row = await cur.fetchone()
+        return int(row["n"]) if row else 0
+
+
+async def commit_transaction(conn: psycopg.AsyncConnection) -> None:
+    await conn.commit()
+
+
+async def rollback_transaction(conn: psycopg.AsyncConnection) -> None:
+    await conn.rollback()
+
+
 async def get_submissions_by_assignment(
     conn: psycopg.AsyncConnection, assignment_id: UUID, status: str | None = None
 ) -> list[dict]:
@@ -951,6 +1071,127 @@ async def get_submissions_by_assignment(
         return await cur.fetchall()
 
 
+async def get_assignment_student_submissions(
+    conn: psycopg.AsyncConnection,
+    assignment_id: UUID,
+    discipline_id: UUID,
+    *,
+    target_type: str = "all",
+    is_team_work: bool = False,
+) -> list[dict]:
+    """Ведомость всех активных студентов курса по заданию (включая виртуальный статус not_submitted)."""
+    target_join = ""
+    params: list[Any] = []
+    if target_type == "selective":
+        target_join = (
+            "JOIN assignment_targets atg ON atg.assignment_id = %s AND atg.member_id = dm.id"
+        )
+        params.append(assignment_id)
+
+    params.extend([assignment_id, is_team_work, discipline_id])
+
+    query = f"""
+        SELECT u.id AS user_id,
+               u.first_name,
+               u.last_name,
+               u.middle_name,
+               u.email,
+               COALESCE(s.status, 'not_submitted') AS status,
+               s.id AS submission_id,
+               s.submitted_at,
+               s.is_late,
+               s.score,
+               s.feedback,
+               s.graded_at,
+               f.id AS file_id,
+               f.file_name,
+               f.size_bytes,
+               f.mime_type
+        FROM discipline_members dm
+        JOIN users u ON u.id = dm.user_id
+        {target_join}
+        LEFT JOIN LATERAL (
+            SELECT sub.*
+            FROM submissions sub
+            WHERE sub.assignment_id = %s
+              AND (
+                  sub.submitted_by = dm.user_id
+                  OR (
+                      %s = TRUE
+                      AND dm.team_id IS NOT NULL
+                      AND sub.team_id = dm.team_id
+                      AND EXISTS (
+                          SELECT 1 FROM teams t
+                          WHERE t.id = dm.team_id AND t.discipline_id = dm.discipline_id
+                      )
+                  )
+              )
+            ORDER BY sub.attempt_number DESC, sub.submitted_at DESC, sub.id DESC
+            LIMIT 1
+        ) s ON TRUE
+        LEFT JOIN LATERAL (
+            SELECT fl.id, fl.file_name, fl.size_bytes, fl.mime_type
+            FROM files fl
+            WHERE fl.submission_id = s.id
+              AND (
+                  COALESCE(fl.meta->>'storage', '') <> 's3'
+                  OR fl.meta->>'upload_status' = 'ready'
+              )
+            ORDER BY fl.created_at DESC, fl.id DESC
+            LIMIT 1
+        ) f ON s.id IS NOT NULL
+        WHERE dm.discipline_id = %s
+          AND dm.role = 'student'
+          AND dm.status = 'active'
+          AND u.is_active = TRUE
+        ORDER BY
+            CASE COALESCE(s.status, 'not_submitted')
+                WHEN 'submitted' THEN 1
+                WHEN 'in_review' THEN 2
+                WHEN 'returned' THEN 3
+                WHEN 'graded' THEN 4
+                WHEN 'draft' THEN 5
+                ELSE 6
+            END ASC,
+            u.last_name ASC,
+            u.first_name ASC,
+            u.id ASC;
+    """
+    async with conn.cursor(row_factory=dict_row) as cur:
+        await cur.execute(query, params)
+        return await cur.fetchall()
+
+
+async def get_latest_student_submission(
+    conn: psycopg.AsyncConnection,
+    assignment_id: UUID,
+    user_id: UUID,
+) -> dict | None:
+    """Получить последнюю сдачу студента по заданию."""
+    query = """
+        SELECT s.*
+        FROM submissions s
+        WHERE s.assignment_id = %s AND (
+            s.submitted_by = %s OR (
+                s.team_id IS NOT NULL AND EXISTS (
+                    SELECT 1 FROM discipline_members dm
+                    JOIN teams t ON t.id = dm.team_id
+                    JOIN assignments a ON a.id = s.assignment_id
+                    WHERE dm.user_id = %s AND dm.status = 'active'
+                      AND dm.team_id = s.team_id
+                      AND dm.discipline_id = a.discipline_id
+                      AND t.discipline_id = a.discipline_id
+                )
+            )
+        )
+        ORDER BY s.attempt_number DESC, s.submitted_at DESC, s.id DESC
+        LIMIT 1;
+    """
+    async with conn.cursor(row_factory=dict_row) as cur:
+        await cur.execute(query, (assignment_id, user_id, user_id))
+        return await cur.fetchone()
+
+
 async def get_user_submissions(
     conn: psycopg.AsyncConnection, user_id: UUID, assignment_id: UUID
 ) -> list[dict]:
@@ -963,11 +1204,10 @@ async def get_user_submissions(
                     SELECT 1 FROM discipline_members dm
                     JOIN teams t ON t.id = dm.team_id
                     JOIN assignments a ON a.id = s.assignment_id
-                    JOIN lessons l ON l.id = a.lesson_id
                     WHERE dm.user_id = %s AND dm.status = 'active'
                         AND dm.team_id = s.team_id
-                        AND dm.discipline_id = l.discipline_id
-                        AND t.discipline_id = l.discipline_id
+                        AND dm.discipline_id = a.discipline_id
+                        AND t.discipline_id = a.discipline_id
                 )
             )
         ) ORDER BY s.attempt_number DESC, s.submitted_at DESC;
@@ -980,28 +1220,30 @@ async def get_user_submissions(
 async def get_student_discipline_grades(
     conn: psycopg.AsyncConnection, discipline_id: UUID, user_id: UUID
 ) -> list[dict]:
-    """Журнал баллов студента по всем заданиям курса."""
+    """Журнал баллов студента по всем заданиям курса (включая задания без урока)."""
     query = """
         SELECT a.id AS assignment_id, a.title AS assignment_title, a.max_score, a.due_date,
                s.id AS submission_id, s.status, s.score, s.feedback, s.graded_at, s.attempt_number
         FROM assignments a
-        JOIN lessons l ON a.lesson_id = l.id
+        LEFT JOIN lessons l ON a.lesson_id = l.id
         LEFT JOIN submissions s ON s.assignment_id = a.id AND (
             s.submitted_by = %s OR (s.team_id IS NOT NULL AND EXISTS (
                 SELECT 1 FROM discipline_members dm JOIN teams t ON t.id = dm.team_id
                 WHERE dm.user_id = %s AND dm.status = 'active'
-                  AND dm.team_id = s.team_id AND dm.discipline_id = l.discipline_id
-                  AND t.discipline_id = l.discipline_id
+                  AND dm.team_id = s.team_id AND dm.discipline_id = a.discipline_id
+                  AND t.discipline_id = a.discipline_id
             ))
         )
-        WHERE l.discipline_id = %s AND a.is_published = TRUE AND l.is_published = TRUE
+        WHERE a.discipline_id = %s
+          AND a.is_published = TRUE
+          AND (l.id IS NULL OR l.is_published = TRUE)
           AND (a.target_type = 'all' OR EXISTS (
               SELECT 1 FROM assignment_targets atg
               JOIN discipline_members target ON target.id = atg.member_id
               WHERE atg.assignment_id = a.id AND target.user_id = %s
-                AND target.discipline_id = l.discipline_id AND target.status = 'active'
+                AND target.discipline_id = a.discipline_id AND target.status = 'active'
           ))
-        ORDER BY l.order_index, a.created_at;
+        ORDER BY COALESCE(l.order_index, 2147483647), a.created_at;
     """
     async with conn.cursor(row_factory=dict_row) as cur:
         await cur.execute(query, (user_id, user_id, discipline_id, user_id))

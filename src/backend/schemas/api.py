@@ -10,6 +10,7 @@ from pydantic import (
     ConfigDict,
     EmailStr,
     Field,
+    StrictInt,
     field_validator,
     model_validator,
 )
@@ -28,6 +29,11 @@ from backend.schemas.data import (
     UserPublicBase,
     UserResponse,
 )
+from backend.services.file_validation import MAX_FILE_SIZE_BYTES
+
+StudentSubmissionStatus = Literal[
+    "not_submitted", "draft", "submitted", "in_review", "graded", "returned"
+]
 
 
 class ErrorResponse(BaseModel):
@@ -125,6 +131,40 @@ class AssignmentDataResponse(BaseModel):
     targets: list[AssignmentTargetProfileResponse]
 
 
+class CourseAssignmentItem(AssignmentResponse):
+    """Элемент списка заданий курса; для студента содержит статус его сдачи и оценку."""
+
+    submission_id: UUID | None = None
+    submission_status: StudentSubmissionStatus | None = None
+    score: int | float | None = None
+
+
+class SubmissionFileSummary(BaseModel):
+    file_id: UUID
+    file_name: str | None = None
+    size_bytes: int | None = None
+    mime_type: str | None = None
+    download_url: str
+
+
+class AssignmentStudentSubmissionResponse(BaseModel):
+    """Статус сдачи студента курса на проверке задания (включая not_submitted)."""
+
+    user_id: UUID
+    first_name: str
+    last_name: str
+    middle_name: str | None = None
+    email: str
+    status: StudentSubmissionStatus
+    submission_id: UUID | None = None
+    submitted_at: datetime | None = None
+    is_late: bool | None = None
+    score: int | float | None = None
+    feedback: str | None = None
+    graded_at: datetime | None = None
+    file: SubmissionFileSummary | None = None
+
+
 class GradeResponse(BaseModel):
     assignment_id: UUID
     assignment_title: str
@@ -187,7 +227,8 @@ class GradeSubmissionRequest(SubmissionReviewRequest):
 
     model_config = ConfigDict(extra="forbid")
     status: Literal["graded"] = "graded"
-    score: float = Field(ge=0, allow_inf_nan=False)
+    score: StrictInt = Field(ge=0)
+    grader_id: UUID | None = None
 
 
 class FileUploadRequest(BaseModel):
@@ -195,7 +236,7 @@ class FileUploadRequest(BaseModel):
     file_name: str = Field(min_length=1, max_length=255)
     file_type: Literal["document", "video", "image", "archive"]
     mime_type: str = Field(min_length=3, max_length=128, pattern=r"^[\w.+-]+/[\w.+-]+$")
-    size_bytes: int = Field(gt=0, le=50 * 1024 * 1024)
+    size_bytes: int = Field(gt=0, le=MAX_FILE_SIZE_BYTES)
     lesson_id: UUID | None = None
     submission_id: UUID | None = None
 

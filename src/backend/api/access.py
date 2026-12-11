@@ -41,8 +41,18 @@ async def assignment_access(conn, user, assignment_id):
     assignment = await methods.get_assignment_by_id(conn, assignment_id)
     if assignment is None:
         raise HTTPException(404, "Задание не найдено")
-    material, staff = await material_access(conn, user, assignment["lesson_id"])
+    discipline_id = assignment.get("discipline_id")
+    material = None
+    if assignment.get("lesson_id") is not None:
+        material = await methods.get_lesson_by_id(conn, assignment["lesson_id"])
+        if discipline_id is None and material is not None:
+            discipline_id = material["discipline_id"]
+    if discipline_id is None:
+        raise HTTPException(404, "Курс задания не найден")
+    _, staff, _ = await course_access(conn, user, discipline_id)
     if not staff:
+        if material is not None and not material.get("is_published"):
+            raise HTTPException(403, "Материал не опубликован")
         if not assignment.get("is_published"):
             raise HTTPException(403, "Задание не опубликовано")
         if assignment.get("target_type") == "selective":
@@ -59,11 +69,14 @@ async def submission_access(conn, user, submission_id):
     assignment, material, staff = await assignment_access(
         conn, user, submission["assignment_id"]
     )
+    discipline_id = assignment.get("discipline_id") or (
+        material["discipline_id"] if material else None
+    )
     own = submission["submitted_by"] == user["id"]
     teammate = False
-    if submission.get("team_id"):
+    if submission.get("team_id") and discipline_id is not None:
         team = await methods.get_team_by_id(conn, submission["team_id"])
-        if team and team["discipline_id"] == material["discipline_id"]:
+        if team and team["discipline_id"] == discipline_id:
             members = await methods.get_team_members(conn, team["id"])
             teammate = any(
                 m["user_id"] == user["id"] and m.get("status") == "active"

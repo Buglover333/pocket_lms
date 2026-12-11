@@ -1,5 +1,6 @@
 """Задания и календарь дедлайнов."""
 
+from decimal import Decimal
 from typing import Any
 from uuid import UUID
 
@@ -14,7 +15,7 @@ from backend.api.access import (
 from backend.api.dependencies import AuthUser, Connection, check_is_teacher_or_admin
 from backend.api.errors import PROTECTED_ERRORS
 from backend.db import methods
-from backend.schemas.api import AssignmentDataResponse
+from backend.schemas.api import AssignmentDataResponse, CourseAssignmentItem
 from backend.schemas.data import (
     AssignmentCreateRequest,
     AssignmentResponse,
@@ -25,26 +26,42 @@ from backend.schemas.identity import SuccessResponse
 router = APIRouter(tags=["Задания"], responses=PROTECTED_ERRORS)
 
 
-@router.get("/get_assignments", response_model=list[AssignmentResponse])
+def _format_score(value: Any) -> int | float | None:
+    if value is None:
+        return None
+    if isinstance(value, Decimal):
+        return int(value) if value == int(value) else float(value)
+    if isinstance(value, float) and value.is_integer():
+        return int(value)
+    return value
+
+
+@router.get("/get_assignments", response_model=list[CourseAssignmentItem])
 async def get_assignments(
-    lesson_id: UUID = Query(...),
+    course_id: UUID | None = Query(None),
+    lesson_id: UUID | None = Query(None),
     user: AuthUser = None,
     conn: Connection = None,
-) -> dict[str, Any]:
-    _, staff = await material_access(conn, user, lesson_id)
-    assignments = await methods.get_assignments_by_lesson(conn, lesson_id)
-    visible = []
-    for item in assignments:
-        if staff:
-            visible.append(item)
-            continue
-        try:
-            await assignment_access(conn, user, item["id"])
-            visible.append(item)
-        except HTTPException as exc:
-            if exc.status_code != 403:
-                raise
-    return visible
+) -> list[dict[str, Any]]:
+    if course_id is None and lesson_id is None:
+        raise HTTPException(422, "Укажите course_id или lesson_id")
+    if lesson_id is not None:
+        lesson, staff = await material_access(conn, user, lesson_id)
+        disc_id = lesson["discipline_id"]
+        if course_id is not None and disc_id != course_id:
+            raise HTTPException(422, "Урок не принадлежит указанному курсу")
+    else:
+        _, staff, _ = await course_access(conn, user, course_id)
+        disc_id = course_id
+
+    rows = await methods.get_assignments_by_discipline(
+        conn,
+        disc_id,
+        user_id=user["id"],
+        staff=staff,
+        lesson_id=lesson_id,
+    )
+    return [{**row, "score": _format_score(row.get("score"))} for row in rows]
 
 
 @router.get("/get_assignment_data", response_model=AssignmentDataResponse)
@@ -68,17 +85,33 @@ async def create_assignment(
     user: AuthUser,
     conn: Connection,
 ) -> dict[str, Any]:
-    lesson = await methods.get_lesson_by_id(conn, data.lesson_id)
-    if lesson is None:
-        raise HTTPException(404, "Материал не найден")
-    disc_id = lesson["discipline_id"]
+    lesson = None
+    if data.lesson_id is not None:
+        lesson = await methods.get_lesson_by_id(conn, data.lesson_id)
+        if lesson is None:
+            raise HTTPException(404, "Материал не найден")
+        disc_id = data.discipline_id or lesson["discipline_id"]
+    else:
+        disc_id = data.discipline_id
+        course = await methods.get_discipline_by_id(conn, disc_id)
+        if course is None:
+            raise HTTPException(404, "Курс не найден")
+
     if not await check_is_teacher_or_admin(conn, user, disc_id):
         raise HTTPException(
             status_code=403, detail="Только преподаватель курса может создавать задания"
         )
 
+    if lesson is not None and lesson["discipline_id"] != disc_id:
+        raise HTTPException(422, "Урок не принадлежит указанному курсу")
+
+    updates: dict[str, Any] = {}
+    if data.discipline_id != disc_id:
+        updates["discipline_id"] = disc_id
     if data.student_ids and data.target_type == "all":
-        data = data.model_copy(update={"target_type": "selective"})
+        updates["target_type"] = "selective"
+    if updates:
+        data = data.model_copy(update=updates)
 
     resolved_members: list[UUID] = []
     if data.student_ids is not None:
@@ -112,15 +145,26 @@ async def update_assignment(
     assignment = await methods.get_assignment_by_id(conn, assignment_id)
     if assignment is None:
         raise HTTPException(status_code=404, detail="Задание не найдено")
-    lesson = await methods.get_lesson_by_id(conn, assignment["lesson_id"])
-    if lesson is None:
-        raise HTTPException(404, "Материал не найден")
-    disc_id = lesson["discipline_id"]
+    disc_id = assignment.get("discipline_id")
+    if disc_id is None and assignment.get("lesson_id") is not None:
+        lesson = await methods.get_lesson_by_id(conn, assignment["lesson_id"])
+        if lesson is None:
+            raise HTTPException(404, "Материал не найден")
+        disc_id = lesson["discipline_id"]
+    if disc_id is None:
+        raise HTTPException(404, "Курс задания не найден")
     if not await check_is_teacher_or_admin(conn, user, disc_id):
         raise HTTPException(
             status_code=403,
             detail="Только преподаватель курса может редактировать задания",
         )
+
+    if "lesson_id" in data.model_fields_set and data.lesson_id is not None:
+        new_lesson = await methods.get_lesson_by_id(conn, data.lesson_id)
+        if new_lesson is None:
+            raise HTTPException(404, "Материал не найден")
+        if new_lesson["discipline_id"] != disc_id:
+            raise HTTPException(422, "Урок не принадлежит указанному курсу")
 
     if (
         data.student_ids is not None
@@ -166,13 +210,17 @@ async def delete_assignment(
     assignment = await methods.get_assignment_by_id(conn, assignment_id)
     if assignment is None:
         raise HTTPException(status_code=404, detail="Задание не найдено")
-    lesson = await methods.get_lesson_by_id(conn, assignment["lesson_id"])
-    if lesson is None:
-        raise HTTPException(404, "Материал не найден")
-    disc_id = lesson["discipline_id"]
+    disc_id = assignment.get("discipline_id")
+    if disc_id is None and assignment.get("lesson_id") is not None:
+        lesson = await methods.get_lesson_by_id(conn, assignment["lesson_id"])
+        if lesson is None:
+            raise HTTPException(404, "Материал не найден")
+        disc_id = lesson["discipline_id"]
+    if disc_id is None:
+        raise HTTPException(404, "Курс задания не найден")
     if not await can_delete_content(conn, user, assignment, disc_id):
         raise HTTPException(403, "Удалять задание может его автор или создатель модуля")
-    deleted = await methods.delete_assignment(conn, assignment_id)
+    await methods.delete_assignment(conn, assignment_id)
     return {"ok": True}
 
 

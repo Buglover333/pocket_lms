@@ -9,6 +9,7 @@ from pydantic import (
     ConfigDict,
     EmailStr,
     Field,
+    StrictInt,
     field_validator,
     model_validator,
 )
@@ -408,16 +409,29 @@ class AssignmentBase(BaseModel):
     is_team_work: bool = Field(
         default=False, description="Командное задание (True) или индивидуальное (False)"
     )
-    max_score: int = Field(default=100, gt=0, description="Максимальный балл (> 0)")
+    max_score: StrictInt = Field(
+        default=100, gt=0, le=999, description="Максимальный балл (1..999)"
+    )
     due_date: datetime | None = Field(None, description="Дедлайн сдачи")
     template_file_id: UUID | None = Field(
         None, description="Шаблон / методичка из files"
     )
     is_published: bool = Field(default=True, description="Опубликовано ли задание")
 
+    @field_validator("title", mode="before")
+    @classmethod
+    def clean_title(cls, value: object) -> object:
+        return value.strip() if isinstance(value, str) else value
+
 
 class AssignmentCreateRequest(AssignmentBase):
-    lesson_id: UUID = Field(..., description="К какому уроку привязано задание")
+    discipline_id: UUID | None = Field(
+        default=None,
+        description="ID курса, к которому привязано задание (обязателен, если не указан lesson_id)",
+    )
+    lesson_id: UUID | None = Field(
+        default=None, description="К какому уроку привязано задание (опционально)"
+    )
     student_ids: list[UUID] | None = Field(
         default=None,
         description="Список ID студентов (user_id или member_id) для назначения при target_type='selective'",
@@ -434,13 +448,20 @@ class AssignmentCreateRequest(AssignmentBase):
                     data["student_ids"] = data["member_ids"]
         return data
 
+    @model_validator(mode="after")
+    def require_course_or_lesson(self) -> "AssignmentCreateRequest":
+        if self.discipline_id is None and self.lesson_id is None:
+            raise ValueError("Необходимо указать discipline_id (или lesson_id)")
+        return self
+
 
 class AssignmentUpdateRequest(BaseModel):
-    title: str | None = Field(None, max_length=255)
+    lesson_id: UUID | None = None
+    title: str | None = Field(None, min_length=1, max_length=255)
     description_markdown: str | None = None
     target_type: AssignmentTargetType | None = None
     is_team_work: bool | None = None
-    max_score: int | None = Field(None, gt=0)
+    max_score: StrictInt | None = Field(None, gt=0, le=999)
     due_date: datetime | None = None
     template_file_id: UUID | None = None
     is_published: bool | None = None
@@ -448,6 +469,16 @@ class AssignmentUpdateRequest(BaseModel):
         default=None,
         description="Список ID студентов (user_id или member_id) для назначения при target_type='selective'",
     )
+
+    @field_validator("title", mode="before")
+    @classmethod
+    def clean_title(cls, value: object) -> object:
+        if isinstance(value, str):
+            stripped = value.strip()
+            if not stripped:
+                raise ValueError("Название задания не может быть пустым")
+            return stripped
+        return value
 
     @model_validator(mode="before")
     @classmethod
@@ -464,7 +495,8 @@ class AssignmentUpdateRequest(BaseModel):
 class AssignmentResponse(AssignmentBase):
     created_by: UUID | None = None
     id: UUID
-    lesson_id: UUID
+    discipline_id: UUID | None = None
+    lesson_id: UUID | None = None
     created_at: datetime
     updated_at: datetime | None = None
     student_ids: list[UUID] | None = Field(
@@ -502,7 +534,7 @@ SubmissionStatus = Literal["draft", "submitted", "in_review", "graded", "returne
 
 
 class SubmissionCreateRequest(BaseModel):
-    file_ids: list[UUID] = Field(default_factory=list, max_length=20)
+    file_ids: list[UUID] = Field(default_factory=list, max_length=1)
     assignment_id: UUID = Field(..., description="ID задания")
     team_id: UUID | None = Field(
         None, description="Команда (если задание командное, иначе NULL)"
@@ -517,7 +549,7 @@ class SubmissionCreateRequest(BaseModel):
 
 
 class SubmissionUpdateRequest(BaseModel):
-    file_ids: list[UUID] = Field(default_factory=list, max_length=20)
+    file_ids: list[UUID] = Field(default_factory=list, max_length=1)
     answer_text: str | None = None
     status: SubmissionStatus | None = None
 

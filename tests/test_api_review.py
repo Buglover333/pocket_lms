@@ -185,7 +185,7 @@ class APIReviewTests(unittest.TestCase):
             storage.upload_url('uploads/owner/random','application/pdf')
         call=client.generate_presigned_post.call_args.kwargs
         self.assertEqual(call['ExpiresIn'],300)
-        self.assertIn(['content-length-range',1,50*1024*1024],call['Conditions'])
+        self.assertIn(['content-length-range',1,25*1024*1024],call['Conditions'])
         self.assertIn({'Content-Type':'application/pdf'},call['Conditions'])
 
     def test_resubmit_sets_submitted_status_on_server(self):

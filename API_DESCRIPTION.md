@@ -43,7 +43,7 @@ SPA-сборка frontend раздаётся от корня (`GET /` и кли�
 | POST | `/api/create_material` | Create Material | 201 LessonResponse |
 | PATCH | `/api/update_material` | Update Material | 200 LessonResponse |
 | DELETE | `/api/delete_material` | Delete Material | 200 SuccessResponse |
-| GET | `/api/get_assignments` | Get Assignments | 200 array<AssignmentResponse> |
+| GET | `/api/get_assignments` | Get Assignments | 200 array<CourseAssignmentItem> |
 | GET | `/api/get_assignment_data` | Get Assignment Data | 200 AssignmentDataResponse |
 | POST | `/api/create_assignment` | Create Assignment | 201 AssignmentResponse |
 | PATCH | `/api/update_assignment` | Update Assignment | 200 AssignmentResponse |
@@ -52,6 +52,7 @@ SPA-сборка frontend раздаётся от корня (`GET /` и кли�
 | POST | `/api/submit_work` | Submit Work | 201 SubmissionResponse |
 | POST | `/api/resubmit_work` | Resubmit Work | 200 SubmissionResponse |
 | GET | `/api/get_submissions` | Get Submissions | 200 SubmissionsResponse |
+| GET | `/api/assignments/{assignment_id}/submissions` | Get Assignment Submissions | 200 array<AssignmentStudentSubmissionResponse> |
 | GET | `/api/get_submission_data` | Get Submission Data | 200 SubmissionDataResponse |
 | POST | `/api/grade_submission` | Grade Submission | 200 SubmissionResponse |
 | POST | `/api/return_submission` | Return Submission | 200 SubmissionResponse |
@@ -67,5 +68,6 @@ SPA-сборка frontend раздаётся от корня (`GET /` и кли�
 | POST | `/api/create_file_upload` | Create File Upload | 201 FileUploadResponse |
 | POST | `/api/complete_file_upload` | Complete File Upload | 200 FileResponse |
 | GET | `/api/get_file_download` | Get File Download | 200 FileDownloadResponse |
+| GET | `/api/files/{file_id}/download` | Download File | 200 text/html |
 | GET | `/` | Spa Root | 200 text/html |
 | GET | `/{full_path}` | Spa Fallback | 200 text/html |

@@ -1,5 +1,6 @@
 """Сдача заданий, проверка и журнал оценок."""
 
+from decimal import Decimal
 from typing import Any
 from uuid import UUID
 
@@ -10,6 +11,7 @@ from backend.api.dependencies import AuthUser, Connection, check_is_teacher_or_a
 from backend.api.errors import PROTECTED_ERRORS
 from backend.db import methods
 from backend.schemas.api import (
+    AssignmentStudentSubmissionResponse,
     GradeResponse,
     GradeSubmissionRequest,
     SubmissionDataResponse,
@@ -23,6 +25,20 @@ from backend.schemas.data import (
 )
 
 router = APIRouter(tags=["Сдачи и оценки"], responses=PROTECTED_ERRORS)
+
+
+def _format_score(value: Any) -> int | float | None:
+    if value is None:
+        return None
+    if isinstance(value, Decimal):
+        return int(value) if value == int(value) else float(value)
+    if isinstance(value, float) and value.is_integer():
+        return int(value)
+    return value
+
+
+def _assignment_discipline_id(assignment: dict[str, Any], material: dict[str, Any] | None = None) -> UUID | None:
+    return assignment.get("discipline_id") or (material["discipline_id"] if material else None)
 
 
 @router.post(
@@ -53,8 +69,9 @@ async def submit_work(
     assignment, material, staff = await assignment_access(
         conn, user, data.assignment_id
     )
+    disc_id = _assignment_discipline_id(assignment, material)
     if not user.get("is_admin"):
-        _, _, member = await course_access(conn, user, material["discipline_id"])
+        _, _, member = await course_access(conn, user, disc_id)
         if member is None or member["role"] != "student":
             raise HTTPException(403, "Сдавать работу может назначенный студент")
         if assignment["is_team_work"]:
@@ -65,7 +82,7 @@ async def submit_work(
             )
             if (
                 not team
-                or team["discipline_id"] != material["discipline_id"]
+                or team["discipline_id"] != disc_id
                 or member.get("team_id") != data.team_id
             ):
                 raise HTTPException(403, "Вы не участник указанной команды курса")
@@ -132,11 +149,12 @@ async def get_submissions(
     conn: Connection = None,
 ) -> dict[str, Any]:
     assignment, material, staff = await assignment_access(conn, user, assignment_id)
+    disc_id = _assignment_discipline_id(assignment, material)
     target_id = student_id or user["id"]
     if target_id != user["id"] and not staff:
         raise HTTPException(403, "Нельзя запрашивать сдачи другого студента")
     if target_id != user["id"]:
-        members = await methods.get_discipline_members(conn, material["discipline_id"])
+        members = await methods.get_discipline_members(conn, disc_id)
         if not any(
             m["user_id"] == target_id
             and m.get("status") == "active"
@@ -146,6 +164,65 @@ async def get_submissions(
             raise HTTPException(403, "Студент не является участником курса")
     submissions = await methods.get_user_submissions(conn, target_id, assignment_id)
     return {"items": submissions}
+
+
+@router.get(
+    "/assignments/{assignment_id}/submissions",
+    response_model=list[AssignmentStudentSubmissionResponse],
+)
+async def get_assignment_submissions(
+    assignment_id: UUID,
+    user: AuthUser = None,
+    conn: Connection = None,
+) -> list[dict[str, Any]]:
+    """Список всех активных студентов курса по заданию (включая статус not_submitted)."""
+    assignment = await methods.get_assignment_by_id(conn, assignment_id)
+    if assignment is None:
+        raise HTTPException(status_code=404, detail="Задание не найдено")
+    disc_id = assignment["discipline_id"]
+    if not await check_is_teacher_or_admin(conn, user, disc_id):
+        raise HTTPException(
+            status_code=403,
+            detail="Только преподаватель курса может просматривать сдачи студентов",
+        )
+    rows = await methods.get_assignment_student_submissions(
+        conn,
+        assignment_id,
+        disc_id,
+        target_type=assignment.get("target_type", "all"),
+        is_team_work=bool(assignment.get("is_team_work", False)),
+    )
+    items: list[dict[str, Any]] = []
+    for row in rows:
+        file_info = (
+            {
+                "file_id": row["file_id"],
+                "file_name": row["file_name"],
+                "size_bytes": row["size_bytes"],
+                "mime_type": row["mime_type"],
+                "download_url": f"/api/files/{row['file_id']}/download",
+            }
+            if row["file_id"] is not None
+            else None
+        )
+        items.append(
+            {
+                "user_id": row["user_id"],
+                "first_name": row["first_name"],
+                "last_name": row["last_name"],
+                "middle_name": row["middle_name"],
+                "email": row["email"],
+                "status": row["status"],
+                "submission_id": row["submission_id"],
+                "submitted_at": row["submitted_at"],
+                "is_late": row["is_late"],
+                "score": _format_score(row["score"]),
+                "feedback": row["feedback"],
+                "graded_at": row["graded_at"],
+                "file": file_info,
+            }
+        )
+    return items
 
 
 @router.get("/get_submission_data", response_model=SubmissionDataResponse)
@@ -162,18 +239,39 @@ async def get_submission_data(
 
 @router.post("/grade_submission", response_model=SubmissionResponse)
 async def grade_submission(
-    submission_id: UUID = Query(...),
+    submission_id: UUID | None = Query(None),
+    assignment_id: UUID | None = Query(None),
+    student_id: UUID | None = Query(None),
     data: GradeSubmissionRequest = ...,
     user: AuthUser = None,
     conn: Connection = None,
 ) -> dict[str, Any]:
-    submission = await methods.get_submission_by_id(conn, submission_id)
-    if submission is None:
-        raise HTTPException(status_code=404, detail="Сдача не найдена")
-    assignment = await methods.get_assignment_by_id(conn, submission["assignment_id"])
-    if assignment:
-        lesson = await methods.get_lesson_by_id(conn, assignment["lesson_id"])
-        disc_id = lesson["discipline_id"] if lesson else None
+    if submission_id is None and (assignment_id is None or student_id is None):
+        raise HTTPException(
+            status_code=422,
+            detail="Укажите submission_id или пару assignment_id и student_id",
+        )
+
+    submission: dict[str, Any] | None = None
+    assignment: dict[str, Any] | None = None
+
+    if submission_id is not None:
+        submission = await methods.get_submission_by_id(conn, submission_id)
+        if submission is None:
+            raise HTTPException(status_code=404, detail="Сдача не найдена")
+        assignment = await methods.get_assignment_by_id(
+            conn, submission["assignment_id"]
+        )
+    else:
+        assignment = await methods.get_assignment_by_id(conn, assignment_id)
+        if assignment is None:
+            raise HTTPException(status_code=404, detail="Задание не найдено")
+
+    if assignment is not None:
+        disc_id = assignment.get("discipline_id")
+        if disc_id is None and assignment.get("lesson_id") is not None:
+            lesson = await methods.get_lesson_by_id(conn, assignment["lesson_id"])
+            disc_id = lesson["discipline_id"] if lesson else None
         if not await check_is_teacher_or_admin(conn, user, disc_id):
             raise HTTPException(
                 status_code=403,
@@ -186,12 +284,35 @@ async def grade_submission(
 
     if assignment is None:
         raise HTTPException(404, "Задание не найдено")
+
+    if submission is None:
+        submission = await methods.get_latest_student_submission(
+            conn, assignment["id"], student_id
+        )
+        if submission is None:
+            raise HTTPException(
+                status_code=409,
+                detail="Нельзя оценить работу со статусом not_submitted: студент ещё не сдал задание",
+            )
+
+    if submission.get("status") == "draft":
+        raise HTTPException(
+            status_code=409,
+            detail="Нельзя оценить черновик работы до отправки студентом",
+        )
+
     if data.score > assignment["max_score"]:
         raise HTTPException(422, "Балл не может превышать максимум задания")
-    if data and (not data.grader_id or not user.get("is_admin")):
-        data = data.model_copy(update={"grader_id": user["id"]})
 
-    reviewed = await methods.review_submission(conn, submission_id, data)
+    grader_id = data.grader_id if (data.grader_id and user.get("is_admin")) else user["id"]
+    review_payload = SubmissionReviewRequest(
+        status="graded",
+        score=int(data.score),
+        feedback=data.feedback,
+        grader_id=grader_id,
+    )
+
+    reviewed = await methods.review_submission(conn, submission["id"], review_payload)
     if reviewed is None:
         raise HTTPException(status_code=404, detail="Сдача не найдена")
     return reviewed
@@ -209,8 +330,10 @@ async def return_submission(
         raise HTTPException(status_code=404, detail="Сдача не найдена")
     assignment = await methods.get_assignment_by_id(conn, submission["assignment_id"])
     if assignment:
-        lesson = await methods.get_lesson_by_id(conn, assignment["lesson_id"])
-        disc_id = lesson["discipline_id"] if lesson else None
+        disc_id = assignment.get("discipline_id")
+        if disc_id is None and assignment.get("lesson_id") is not None:
+            lesson = await methods.get_lesson_by_id(conn, assignment["lesson_id"])
+            disc_id = lesson["discipline_id"] if lesson else None
         if not await check_is_teacher_or_admin(conn, user, disc_id):
             raise HTTPException(
                 status_code=403,

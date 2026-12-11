@@ -1,15 +1,36 @@
 """Сдача заданий, проверка и журнал оценок."""
 
+from asyncio import to_thread
+from datetime import datetime, timezone
 from decimal import Decimal
+import logging
 from typing import Any
-from uuid import UUID
+from uuid import UUID, uuid4
 
-from fastapi import APIRouter, HTTPException, Query, status
+import psycopg
+from fastapi import (
+    APIRouter,
+    File,
+    Form,
+    HTTPException,
+    Query,
+    Request,
+    Response,
+    UploadFile,
+    status,
+)
 
 from backend.api.access import assignment_access, course_access, submission_access
-from backend.api.dependencies import AuthUser, Connection, check_is_teacher_or_admin
+from backend.api.dependencies import (
+    AuthUser,
+    Connection,
+    ShortAuthUser,
+    check_is_teacher_or_admin,
+    open_db_connection,
+)
 from backend.api.errors import PROTECTED_ERRORS
 from backend.db import methods
+from backend.s3 import storage
 from backend.schemas.api import (
     AssignmentStudentSubmissionResponse,
     GradeResponse,
@@ -18,13 +39,19 @@ from backend.schemas.api import (
     SubmissionsResponse,
 )
 from backend.schemas.data import (
+    FileCreateRequest,
     SubmissionCreateRequest,
     SubmissionResponse,
     SubmissionReviewRequest,
     SubmissionUpdateRequest,
 )
+from backend.services.file_validation import validate_and_spool_upload
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(tags=["Сдачи и оценки"], responses=PROTECTED_ERRORS)
+
+GRADED_CONFLICT_DETAIL = "Работа уже оценена, замена файла невозможна"
 
 
 def _format_score(value: Any) -> int | float | None:
@@ -90,13 +117,196 @@ async def submit_work(
             raise HTTPException(
                 422, "Для индивидуального задания team_id не передаётся"
             )
-    if len(data.file_ids) != len(
-        set(data.file_ids)
-    ) or not await methods.lock_submission_files(conn, data.file_ids, user["id"]):
-        raise HTTPException(403, "Нет доступа к вложениям или загрузка не завершена")
-    result = await methods.create_submission(conn, data)
-    await methods.attach_submission_files(conn, data.file_ids, result["id"])
-    return result
+    try:
+        return await methods.submit_work_atomic(
+            conn,
+            discipline_id=disc_id,
+            data=data,
+            user_id=user["id"],
+            is_admin=bool(user.get("is_admin")),
+            is_team_work=bool(assignment.get("is_team_work", False)),
+            due_date=assignment.get("due_date"),
+        )
+    except methods.SubmissionGradedError as exc:
+        raise HTTPException(status_code=409, detail=GRADED_CONFLICT_DETAIL) from exc
+    except methods.SubmissionFileAccessError as exc:
+        raise HTTPException(
+            403, "Нет доступа к вложениям или загрузка не завершена"
+        ) from exc
+    except methods.SubmissionAlreadyExistsError as exc:
+        raise HTTPException(
+            status_code=409,
+            detail="Работа по этому заданию уже сдана; для замены файла используйте /api/assignments/{assignment_id}/submit или /api/resubmit_work",
+        ) from exc
+    except psycopg.errors.UniqueViolation as exc:
+        raise HTTPException(
+            status_code=409,
+            detail="Параллельная отправка работы, повторите попытку",
+        ) from exc
+
+
+@router.post(
+    "/assignments/{assignment_id}/submit",
+    response_model=SubmissionDataResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+async def upload_submission_file(
+    assignment_id: UUID,
+    request: Request,
+    response: Response,
+    file: UploadFile = File(...),
+    answer_text: str | None = Form(None),
+    team_id: UUID | None = Form(None),
+    user: ShortAuthUser = None,
+) -> dict[str, Any]:
+    """Загрузка или свободная замена файла сдачи в S3 до выставления оценки."""
+    # Step 1: Fast pre-check SELECT on a short-lived DB connection that closes BEFORE S3 I/O.
+    async with open_db_connection(request) as conn:
+        assignment, material, _ = await assignment_access(conn, user, assignment_id)
+        disc_id = _assignment_discipline_id(assignment, material)
+        is_team_work = bool(assignment.get("is_team_work", False))
+        due_date = assignment.get("due_date")
+        if not user.get("is_admin"):
+            _, _, member = await course_access(conn, user, disc_id)
+            if member is None or member["role"] != "student":
+                raise HTTPException(403, "Сдавать работу может назначенный студент")
+            if is_team_work:
+                team = (
+                    await methods.get_team_by_id(conn, team_id)
+                    if team_id is not None
+                    else None
+                )
+                if (
+                    not team
+                    or team["discipline_id"] != disc_id
+                    or member.get("team_id") != team_id
+                ):
+                    raise HTTPException(403, "Вы не участник указанной команды курса")
+            elif team_id is not None:
+                raise HTTPException(
+                    422, "Для индивидуального задания team_id не передаётся"
+                )
+
+        if await methods.has_graded_submission(
+            conn,
+            assignment_id,
+            user["id"],
+            is_team_work=is_team_work,
+            team_id=team_id,
+        ):
+            raise HTTPException(status_code=409, detail=GRADED_CONFLICT_DETAIL)
+
+        existing = await methods.get_latest_student_submission(
+            conn, assignment_id, user["id"]
+        )
+        if existing is not None and (
+            existing["status"] == "graded" or existing.get("score") is not None
+        ):
+            raise HTTPException(status_code=409, detail=GRADED_CONFLICT_DETAIL)
+
+    # DB connection is now completely CLOSED before file validation & S3 network upload.
+
+    # Step 2: Validate UploadFile in-place in worker thread (0 < size <= 25 MB, allowlist, magic bytes, OOXML).
+    validated = await validate_and_spool_upload(file)
+    target_submission_id = existing["id"] if existing is not None else uuid4()
+    new_s3_key = f"submissions/{target_submission_id}/{uuid4().hex}_{validated.safe_filename}"
+
+    # Step 3: Upload new object to S3 under a fresh unique key (never overwrite old key).
+    try:
+        bucket = await to_thread(
+            storage.upload_fileobj,
+            new_s3_key,
+            validated.spool_file,
+            validated.mime_type,
+        )
+    finally:
+        validated.close()
+
+    # Step 4: Separate short-lived DB connection for atomic FOR UPDATE + file swap + COMMIT.
+    file_req = FileCreateRequest(
+        uploader_id=user["id"],
+        submission_id=target_submission_id,
+        file_type=validated.file_type,
+        url=f"s3://{bucket}/{new_s3_key}",
+        file_name=validated.display_name,
+        size_bytes=validated.size_bytes,
+        mime_type=validated.mime_type,
+        meta={
+            "storage": "s3",
+            "bucket": bucket,
+            "key": new_s3_key,
+            "s3_key": new_s3_key,
+            "upload_status": "ready",
+        },
+    )
+    try:
+        async with open_db_connection(request) as conn:
+            submission_row, file_row, old_s3_objects, created = (
+                await methods.replace_submission_file_atomic(
+                    conn,
+                    submission_id=target_submission_id,
+                    assignment_id=assignment_id,
+                    submitted_by=user["id"],
+                    team_id=team_id,
+                    answer_text=answer_text,
+                    due_date=due_date,
+                    file_data=file_req,
+                    is_team_work=is_team_work,
+                )
+            )
+    except methods.SubmissionGradedError as exc:
+        await to_thread(
+            storage.delete_object_best_effort,
+            bucket,
+            new_s3_key,
+            context="orphan-after-graded-race",
+        )
+        raise HTTPException(status_code=409, detail=GRADED_CONFLICT_DETAIL) from exc
+    except psycopg.errors.UniqueViolation as exc:
+        await to_thread(
+            storage.delete_object_best_effort,
+            bucket,
+            new_s3_key,
+            context="orphan-after-concurrent-insert",
+        )
+        raise HTTPException(
+            status_code=409, detail="Параллельная отправка работы, повторите попытку"
+        ) from exc
+    except Exception as exc:
+        logger.exception(
+            "Database error while saving submission file; cleaning up orphan S3 key=%s",
+            new_s3_key,
+        )
+        await to_thread(
+            storage.delete_object_best_effort,
+            bucket,
+            new_s3_key,
+            context="orphan-after-db-error",
+        )
+        raise HTTPException(
+            status_code=500, detail="Не удалось сохранить сдачу, повторите попытку"
+        ) from exc
+    except BaseException:
+        # Handle asyncio.CancelledError / task cancellation without leaking orphan S3 object.
+        storage.delete_object_best_effort(
+            bucket,
+            new_s3_key,
+            context="orphan-after-cancelled",
+        )
+        raise
+
+    # Step 5: Strictly AFTER PostgreSQL COMMIT and connection close, delete old S3 keys (best-effort).
+    for old_bucket, old_key in old_s3_objects:
+        if old_key != new_s3_key:
+            await to_thread(
+                storage.delete_object_best_effort,
+                old_bucket,
+                old_key,
+                context="post-commit-old-file-cleanup",
+            )
+
+    response.status_code = status.HTTP_201_CREATED if created else status.HTTP_200_OK
+    return {"submission": submission_row, "files": [file_row]}
 
 
 @router.post("/resubmit_work", response_model=SubmissionResponse)
@@ -125,19 +335,38 @@ async def resubmit_work(
     if data.status is None or not user.get("is_admin"):
         data = data.model_copy(update={"status": "submitted"})
 
-    await submission_access(conn, user, submission_id)
-    if submission["status"] not in ("draft", "returned") and not user.get("is_admin"):
-        raise HTTPException(
-            409, "Повторная сдача доступна для черновика или возвращённой работы"
+    _, assignment, _ = await submission_access(conn, user, submission_id)
+    if (
+        submission["status"] == "graded" or submission.get("score") is not None
+    ) and not user.get("is_admin"):
+        raise HTTPException(status_code=409, detail=GRADED_CONFLICT_DETAIL)
+
+    try:
+        updated, old_s3_objects = await methods.resubmit_work_atomic(
+            conn,
+            submission_id=submission_id,
+            user_id=user["id"],
+            is_admin=bool(user.get("is_admin")),
+            data=data,
+            due_date=assignment.get("due_date"),
         )
-    if len(data.file_ids) != len(
-        set(data.file_ids)
-    ) or not await methods.lock_submission_files(
-        conn, data.file_ids, user["id"], submission_id
-    ):
-        raise HTTPException(403, "Нет доступа к вложениям или загрузка не завершена")
-    updated = await methods.update_submission(conn, submission_id, data)
-    await methods.attach_submission_files(conn, data.file_ids, submission_id)
+    except methods.SubmissionGradedError as exc:
+        raise HTTPException(status_code=409, detail=GRADED_CONFLICT_DETAIL) from exc
+    except methods.SubmissionFileAccessError as exc:
+        raise HTTPException(
+            403, "Нет доступа к вложениям или загрузка не завершена"
+        ) from exc
+
+    if updated is None:
+        raise HTTPException(status_code=404, detail="Сдача не найдена")
+
+    for old_bucket, old_key in old_s3_objects:
+        await to_thread(
+            storage.delete_object_best_effort,
+            old_bucket,
+            old_key,
+            context="post-commit-resubmit-cleanup",
+        )
     return updated
 
 

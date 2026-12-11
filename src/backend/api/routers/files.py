@@ -34,7 +34,7 @@ router = APIRouter(tags=["Файлы"], responses=PROTECTED_ERRORS)
 CurrentUser = Annotated[dict[str, Any], Depends(get_current_user)]
 
 SINGLE_FILE_CONFLICT_DETAIL = (
-    "К сдаче можно прикрепить только 1 файл; для замены используйте /api/resubmit_work"
+    "К сдаче можно прикрепить только 1 файл; для замены используйте /api/assignments/{assignment_id}/submit или /api/resubmit_work"
 )
 
 
@@ -46,18 +46,18 @@ async def attachment_write_access(conn, user, lesson_id, submission_id):
         if not staff:
             raise HTTPException(403, "Только преподаватель может прикреплять материал")
     if submission_id:
-        submission, _, _ = await submission_access(conn, user, submission_id)
+        await submission_access(conn, user, submission_id)
         locked = await methods.lock_submission_for_update(conn, submission_id)
         if locked is None:
             raise HTTPException(404, "Сдача не найдена")
-        if locked["submitted_by"] != user["id"] or locked["status"] not in (
-            "draft",
-            "returned",
-        ):
-            if not user.get("is_admin"):
+        if not user.get("is_admin"):
+            if locked["submitted_by"] != user["id"]:
                 raise HTTPException(
-                    403,
-                    "Файлы можно прикреплять к своему черновику или возвращённой работе",
+                    403, "Файлы можно прикреплять только к своей работе"
+                )
+            if locked["status"] == "graded" or locked.get("score") is not None:
+                raise HTTPException(
+                    409, "Работа уже оценена, замена файла невозможна"
                 )
         if await methods.count_submission_files(conn, submission_id) > 0:
             raise HTTPException(409, SINGLE_FILE_CONFLICT_DETAIL)

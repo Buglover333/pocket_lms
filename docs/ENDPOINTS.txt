@@ -39,6 +39,7 @@ DELETE /api/delete_assignment — Delete Assignment
 GET /api/get_calendar — Get Calendar
 GET /api/deadlines — Get Deadlines
 POST /api/submit_work — Submit Work
+POST /api/assignments/{assignment_id}/submit — Upload Submission File
 POST /api/resubmit_work — Resubmit Work
 GET /api/get_submissions — Get Submissions
 GET /api/assignments/{assignment_id}/submissions — Get Assignment Submissions

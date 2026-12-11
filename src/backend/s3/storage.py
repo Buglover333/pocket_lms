@@ -223,6 +223,22 @@ def get_object_stream(bucket: str, key: str):
         raise HTTPException(503, 'Хранилище недоступно') from exc
 
 
+def upload_fileobj(key: str, file_obj, content_type: str) -> str:
+    """Upload a file-like object directly to the configured S3/MinIO/Supabase bucket."""
+    try:
+        client, bucket = configuration()
+        file_obj.seek(0)
+        client.upload_fileobj(
+            file_obj,
+            bucket,
+            key,
+            ExtraArgs={'ContentType': content_type},
+        )
+        return bucket
+    except (BotoCoreError, ClientError) as exc:
+        raise HTTPException(503, 'Хранилище недоступно') from exc
+
+
 def delete_file_from_s3(bucket: str, key: str) -> None:
     """Удалить объект из S3/MinIO хранилища."""
     try:

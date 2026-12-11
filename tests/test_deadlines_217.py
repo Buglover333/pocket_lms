@@ -246,6 +246,86 @@ class Deadlines217Tests(unittest.TestCase):
             422,
         )
 
+    def test_multiple_attempts_no_duplicates_and_unpublished_lesson_visibility(self):
+        now = datetime.now(timezone.utc)
+        course = self._create_course(self.teacher, "Алгоритмы", status="published")
+        self._add_member(course["id"], self.student["id"], "student", "active")
+
+        draft_lesson = self.db.execute(
+            "INSERT INTO lessons (discipline_id, title, is_published) VALUES (%s, 'Черновой урок', FALSE) RETURNING id",
+            (course["id"],),
+        ).fetchone()["id"]
+
+        # Assignment 1: attempt 1 returned, attempt 2 submitted -> latest is 'submitted' (no duplicate)
+        a_latest_submitted = self._create_assignment(
+            course["id"], "ЛР попытки 1->2 (submitted)", now + timedelta(days=2)
+        )
+        self.db.execute(
+            "INSERT INTO submissions (assignment_id, submitted_by, status, attempt_number) VALUES (%s, %s, 'returned', 1)",
+            (a_latest_submitted["id"], self.student["id"]),
+        )
+        self.db.execute(
+            "INSERT INTO submissions (assignment_id, submitted_by, status, attempt_number) VALUES (%s, %s, 'submitted', 2)",
+            (a_latest_submitted["id"], self.student["id"]),
+        )
+
+        # Assignment 2: attempt 1 submitted, attempt 2 returned -> latest is 'returned' (no duplicate)
+        a_latest_returned = self._create_assignment(
+            course["id"], "ЛР попытки 1->2 (returned)", now + timedelta(days=3)
+        )
+        self.db.execute(
+            "INSERT INTO submissions (assignment_id, submitted_by, status, attempt_number) VALUES (%s, %s, 'submitted', 1)",
+            (a_latest_returned["id"], self.student["id"]),
+        )
+        self.db.execute(
+            "INSERT INTO submissions (assignment_id, submitted_by, status, attempt_number) VALUES (%s, %s, 'returned', 2)",
+            (a_latest_returned["id"], self.student["id"]),
+        )
+
+        # Assignment 3: attached to unpublished lesson -> hidden for student, visible for owner/teacher
+        a_draft_lesson = self._create_assignment(
+            course["id"],
+            "ЛР в неопубликованном уроке",
+            now + timedelta(days=1),
+            lesson_id=draft_lesson,
+            is_published=True,
+        )
+
+        # Student with only_unsubmitted=true sees ONLY a_latest_returned (single row, no duplicates, no draft lesson)
+        r_unsub = self.client.get("/api/deadlines", headers=self.student_headers)
+        self.assertEqual(r_unsub.status_code, 200, r_unsub.text)
+        self.assertEqual(
+            [(x["assignment_id"], x["submission_status"]) for x in r_unsub.json()],
+            [(str(a_latest_returned["id"]), "returned")],
+        )
+
+        # Student with only_unsubmitted=false sees both assignments once each, with latest attempt statuses, still no draft lesson
+        r_all = self.client.get(
+            "/api/deadlines",
+            params={"only_unsubmitted": False},
+            headers=self.student_headers,
+        )
+        self.assertEqual(r_all.status_code, 200, r_all.text)
+        self.assertEqual(
+            [(x["assignment_id"], x["submission_status"]) for x in r_all.json()],
+            [
+                (str(a_latest_submitted["id"]), "submitted"),
+                (str(a_latest_returned["id"]), "returned"),
+            ],
+        )
+
+        # Teacher/owner sees all 3 including assignment attached to unpublished lesson
+        r_teacher = self.client.get("/api/deadlines", headers=self.teacher_headers)
+        self.assertEqual(r_teacher.status_code, 200, r_teacher.text)
+        self.assertEqual(
+            [x["assignment_id"] for x in r_teacher.json()],
+            [
+                str(a_draft_lesson["id"]),
+                str(a_latest_submitted["id"]),
+                str(a_latest_returned["id"]),
+            ],
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

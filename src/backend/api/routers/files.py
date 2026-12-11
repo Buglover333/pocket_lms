@@ -34,7 +34,7 @@ router = APIRouter(tags=["Файлы"], responses=PROTECTED_ERRORS)
 CurrentUser = Annotated[dict[str, Any], Depends(get_current_user)]
 
 SINGLE_FILE_CONFLICT_DETAIL = (
-    "К сдаче можно прикрепить только 1 файл; для замены используйте /api/resubmit_work"
+    "К сдаче можно прикрепить только 1 файл; для замены используйте /api/assignments/{assignment_id}/submit или /api/resubmit_work"
 )
 
 

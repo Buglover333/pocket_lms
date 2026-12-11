@@ -5,6 +5,7 @@ transactions, orphan cleanup, post-COMMIT old-key deletion, and race protection.
 from __future__ import annotations
 
 import asyncio
+import io
 import os
 import socket
 import sys
@@ -12,15 +13,26 @@ import unittest
 from datetime import datetime, timedelta, timezone
 from unittest.mock import patch
 from uuid import uuid4
+import zipfile
 
 if sys.platform == "win32":
     asyncio.set_event_loop_policy(asyncio.WindowsSelectorEventLoopPolicy())
 
 import boto3
 from botocore.exceptions import ClientError
+import psycopg
 
 import test_api as fixtures
+from backend.api.main import MAX_MULTIPART_BODY_BYTES, MultipartSizeLimitMiddleware, app
 from backend.s3 import storage
+
+
+def _make_valid_docx() -> bytes:
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as zf:
+        zf.writestr("[Content_Types].xml", "<Types/>")
+        zf.writestr("word/document.xml", "<w:document>Second version docx payload</w:document>")
+    return buf.getvalue()
 
 
 def _find_free_port() -> int:
@@ -148,7 +160,7 @@ class SubmissionsS3Replace215Tests(unittest.TestCase):
         self.assertEqual(self._s3_get(key1), pdf_bytes)
 
         # 2. Second upload while submitted (.docx) -> 200 OK, old key deleted
-        docx_bytes = b"PK\x03\x04Second version docx payload"
+        docx_bytes = _make_valid_docx()
         r2 = self.client.post(
             f"/api/assignments/{aid}/submit",
             files={
@@ -391,24 +403,23 @@ class SubmissionsS3Replace215Tests(unittest.TestCase):
         _, _, assignment = self._setup_assignment()
         aid = assignment["id"]
 
-        # Verify PostgreSQL has no idle-in-transaction session from our app during S3 upload
+        # Verify FastAPI holds ZERO open PostgreSQL connections (not even idle) during S3 upload
         real_upload = storage.upload_fileobj
-        observed_in_tx = []
+        observed_other_conns = []
 
-        def check_no_open_tx_then_upload(key, file_obj, content_type):
+        def check_no_open_conn_then_upload(key, file_obj, content_type):
             row = self.db.execute(
                 """SELECT count(*) AS n
                    FROM pg_stat_activity
                    WHERE datname = current_database()
-                     AND state = 'idle in transaction'
                      AND pid <> pg_backend_pid()"""
             ).fetchone()
-            observed_in_tx.append(row["n"])
+            observed_other_conns.append(row["n"])
             return real_upload(key, file_obj, content_type)
 
         with patch(
             "backend.api.routers.submissions.storage.upload_fileobj",
-            side_effect=check_no_open_tx_then_upload,
+            side_effect=check_no_open_conn_then_upload,
         ):
             r1 = self.client.post(
                 f"/api/assignments/{aid}/submit",
@@ -416,7 +427,7 @@ class SubmissionsS3Replace215Tests(unittest.TestCase):
                 headers=self.student_headers,
             )
         self.assertEqual(r1.status_code, 201, r1.text)
-        self.assertEqual(observed_in_tx, [0])
+        self.assertEqual(observed_other_conns, [0])
         sub_id = r1.json()["submission"]["id"]
         old_key = r1.json()["files"][0]["meta"]["s3_key"]
 
@@ -452,6 +463,195 @@ class SubmissionsS3Replace215Tests(unittest.TestCase):
             "SELECT id FROM files WHERE submission_id = %s", (sub_id,)
         ).fetchall()
         self.assertEqual([f["id"] for f in db_files], [new_file_id])
+
+    def test_unique_violation_returns_409_and_cleans_up_orphan_s3_object(self):
+        _, _, assignment = self._setup_assignment()
+        aid = assignment["id"]
+
+        uploaded_keys = []
+        real_upload = storage.upload_fileobj
+
+        def record_upload(key, file_obj, content_type):
+            uploaded_keys.append(key)
+            return real_upload(key, file_obj, content_type)
+
+        with patch(
+            "backend.api.routers.submissions.storage.upload_fileobj",
+            side_effect=record_upload,
+        ), patch(
+            "backend.db.methods.replace_submission_file_atomic",
+            side_effect=psycopg.errors.UniqueViolation("duplicate key uq_submissions_user_attempt"),
+        ):
+            r = self.client.post(
+                f"/api/assignments/{aid}/submit",
+                files={"file": ("race_first.pdf", b"%PDF-1.4\nfirst", "application/pdf")},
+                headers=self.student_headers,
+            )
+
+        self.assert_error(r, 409)
+        self.assertEqual(len(uploaded_keys), 1)
+        self.assertFalse(self._s3_exists(uploaded_keys[0]))
+
+    def test_cancelled_error_cleans_up_orphan_s3_object(self):
+        _, _, assignment = self._setup_assignment()
+        aid = assignment["id"]
+
+        uploaded_keys = []
+        real_upload = storage.upload_fileobj
+
+        def record_upload(key, file_obj, content_type):
+            uploaded_keys.append(key)
+            return real_upload(key, file_obj, content_type)
+
+        with patch(
+            "backend.api.routers.submissions.storage.upload_fileobj",
+            side_effect=record_upload,
+        ), patch(
+            "backend.db.methods.replace_submission_file_atomic",
+            side_effect=asyncio.CancelledError(),
+        ):
+            # Starlette BaseHTTPMiddleware translates inner task cancellation to RuntimeError("No response returned.").
+            with self.assertRaises((asyncio.CancelledError, RuntimeError)):
+                self.client.post(
+                    f"/api/assignments/{aid}/submit",
+                    files={"file": ("cancel.pdf", b"%PDF-1.4\ncancel", "application/pdf")},
+                    headers=self.student_headers,
+                )
+
+        self.assertEqual(len(uploaded_keys), 1)
+        self.assertFalse(self._s3_exists(uploaded_keys[0]))
+
+    def test_asgi_middleware_rejects_oversized_multipart_before_form_parsing(self):
+        aid = uuid4()
+
+        # 1. With Content-Length exceeding 26 MB -> immediate 413 before handler/form parsing
+        with patch(
+            "backend.api.routers.submissions.upload_submission_file"
+        ) as mock_handler:
+            r = self.client.post(
+                f"/api/assignments/{aid}/submit",
+                content=b"small-body-but-huge-header",
+                headers={
+                    **self.student_headers,
+                    "Content-Type": "multipart/form-data; boundary=abc",
+                    "Content-Length": str(MAX_MULTIPART_BODY_BYTES + 1),
+                },
+            )
+        self.assert_error(r, 413)
+        mock_handler.assert_not_called()
+
+        # 2. Without Content-Length (chunked stream) -> ASGI receive wrapper aborts with 413 before parsing completes
+        downstream_completed = False
+
+        async def fake_downstream(scope, receive, send):
+            nonlocal downstream_completed
+            while True:
+                msg = await receive()
+                if not msg.get("more_body", False):
+                    break
+            downstream_completed = True
+
+        mw = MultipartSizeLimitMiddleware(fake_downstream, max_body_bytes=1024)
+        sent_messages = []
+        chunks = [
+            {"type": "http.request", "body": b"A" * 600, "more_body": True},
+            {"type": "http.request", "body": b"B" * 600, "more_body": True},
+            {"type": "http.request", "body": b"C" * 600, "more_body": False},
+        ]
+        chunk_iter = iter(chunks)
+
+        async def fake_receive():
+            return next(chunk_iter)
+
+        async def fake_send(msg):
+            sent_messages.append(msg)
+
+        scope = {
+            "type": "http",
+            "method": "POST",
+            "path": f"/api/assignments/{aid}/submit",
+            "headers": [(b"content-type", b"multipart/form-data; boundary=xyz")],
+        }
+        asyncio.run(mw(scope, fake_receive, fake_send))
+        self.assertFalse(downstream_completed)
+        self.assertEqual(sent_messages[0]["status"], 413)
+        self.assertIn(b"25", sent_messages[1]["body"])
+
+        # 3. Real FastAPI app stack with chunked stream (no Content-Length) > 26 MB -> 413 (not 400!)
+        def chunked_gen():
+            yield (
+                b"--bound\r\n"
+                b'Content-Disposition: form-data; name="file"; filename="big.pdf"\r\n'
+                b"Content-Type: application/pdf\r\n\r\n%PDF-1.4\n"
+            )
+            for _ in range(27):
+                yield b"A" * (1024 * 1024)
+            yield b"\r\n--bound--\r\n"
+
+        r_chunked = self.client.post(
+            f"/api/assignments/{aid}/submit",
+            content=chunked_gen(),
+            headers={
+                **self.student_headers,
+                "Content-Type": "multipart/form-data; boundary=bound",
+            },
+        )
+        self.assert_error(r_chunked, 413)
+
+    def test_submit_work_blocks_graded_and_duplicate_active_attempts(self):
+        _, _, assignment = self._setup_assignment()
+        aid = assignment["id"]
+
+        # First submit_work succeeds
+        r1 = self.client.post(
+            "/api/submit_work",
+            json={
+                "assignment_id": str(aid),
+                "submitted_by": str(self.student["id"]),
+                "answer_text": "Первая сдача",
+            },
+            headers=self.student_headers,
+        )
+        self.assertEqual(r1.status_code, 201, r1.text)
+        sub_id = r1.json()["id"]
+
+        # Second submit_work while active ungraded submission exists -> 409 (no attempt_number=2)
+        r_dup = self.client.post(
+            "/api/submit_work",
+            json={
+                "assignment_id": str(aid),
+                "submitted_by": str(self.student["id"]),
+                "answer_text": "Попытка дубля",
+            },
+            headers=self.student_headers,
+        )
+        self.assert_error(r_dup, 409)
+        count = self.db.execute(
+            "SELECT count(*) AS n FROM submissions WHERE assignment_id = %s", (aid,)
+        ).fetchone()["n"]
+        self.assertEqual(count, 1)
+
+        # Grade submission -> submit_work strictly returns 409 (cannot bypass via attempt_number+1)
+        self.db.execute(
+            "UPDATE submissions SET status='graded', score=95, graded_at=now() WHERE id=%s",
+            (sub_id,),
+        )
+        r_graded = self.client.post(
+            "/api/submit_work",
+            json={
+                "assignment_id": str(aid),
+                "submitted_by": str(self.student["id"]),
+                "answer_text": "Обход оценки",
+            },
+            headers=self.student_headers,
+        )
+        self.assert_error(r_graded, 409)
+
+        # Verify partial unique index uq_submissions_team_attempt exists in DB
+        idx = self.db.execute(
+            "SELECT indexname FROM pg_indexes WHERE tablename='submissions' AND indexname='uq_submissions_team_attempt'"
+        ).fetchone()
+        self.assertIsNotNone(idx)
 
 
 if __name__ == "__main__":

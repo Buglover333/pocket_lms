@@ -1082,6 +1082,10 @@ class SubmissionGradedError(Exception):
     """Raised when attempting to modify a submission that is already graded."""
 
 
+class SubmissionAlreadyExistsError(Exception):
+    """Raised when attempting to create a duplicate active submission instead of replacing."""
+
+
 class SubmissionFileAccessError(Exception):
     """Raised when attached file_ids are not owned/ready for a submission."""
 
@@ -1140,6 +1144,104 @@ async def create_submission(
         return await cur.fetchone()
 
 
+async def has_graded_submission(
+    conn: psycopg.AsyncConnection,
+    assignment_id: UUID,
+    user_id: UUID,
+    *,
+    is_team_work: bool = False,
+    team_id: UUID | None = None,
+) -> bool:
+    """Check if ANY attempt for this assignment & student/team is already graded."""
+    query = """
+        SELECT 1
+        FROM submissions s
+        WHERE s.assignment_id = %s
+          AND (
+              s.submitted_by = %s
+              OR (%s = TRUE AND %s::uuid IS NOT NULL AND s.team_id = %s::uuid)
+          )
+          AND (s.status = 'graded' OR s.score IS NOT NULL)
+        LIMIT 1;
+    """
+    async with conn.cursor(row_factory=dict_row) as cur:
+        await cur.execute(
+            query, (assignment_id, user_id, is_team_work, team_id, team_id)
+        )
+        return (await cur.fetchone()) is not None
+
+
+async def submit_work_atomic(
+    conn: psycopg.AsyncConnection,
+    *,
+    discipline_id: UUID,
+    data: SubmissionCreateRequest,
+    user_id: UUID,
+    is_admin: bool,
+    is_team_work: bool,
+    due_date: datetime | None,
+) -> dict:
+    """Atomically serialize submission creation under FOR UPDATE, enforcing graded & single-attempt rules."""
+    now_utc = datetime.now(timezone.utc)
+    is_late = bool(due_date is not None and now_utc > due_date)
+
+    try:
+        async with conn.cursor(row_factory=dict_row) as cur:
+            # Serialize concurrent submit_work calls for the same student (and team).
+            await cur.execute(
+                "SELECT id FROM discipline_members WHERE discipline_id = %s AND user_id = %s FOR UPDATE;",
+                (discipline_id, data.submitted_by),
+            )
+            if is_team_work and data.team_id is not None:
+                await cur.execute(
+                    "SELECT id FROM teams WHERE id = %s FOR UPDATE;",
+                    (data.team_id,),
+                )
+
+            await cur.execute(
+                """
+                SELECT id, status, score
+                FROM submissions
+                WHERE assignment_id = %s
+                  AND (
+                      submitted_by = %s
+                      OR (%s = TRUE AND %s::uuid IS NOT NULL AND team_id = %s::uuid)
+                  )
+                FOR UPDATE;
+                """,
+                (
+                    data.assignment_id,
+                    data.submitted_by,
+                    is_team_work,
+                    data.team_id,
+                    data.team_id,
+                ),
+            )
+            existing_rows = await cur.fetchall()
+
+            if not is_admin and any(
+                r["status"] == "graded" or r["score"] is not None
+                for r in existing_rows
+            ):
+                raise SubmissionGradedError()
+
+        if len(data.file_ids) != len(set(data.file_ids)) or not await lock_submission_files(
+            conn, data.file_ids, user_id
+        ):
+            raise SubmissionFileAccessError()
+
+        if not is_admin and existing_rows:
+            raise SubmissionAlreadyExistsError()
+
+        result = await create_submission(conn, data, is_late=is_late)
+        await attach_submission_files(conn, data.file_ids, result["id"])
+        await conn.commit()
+        return result
+    except Exception:
+        await conn.rollback()
+        raise
+
+
 async def replace_submission_file_atomic(
     conn: psycopg.AsyncConnection,
     *,
@@ -1173,12 +1275,17 @@ async def replace_submission_file_atomic(
                       OR (%s = TRUE AND %s::uuid IS NOT NULL AND team_id = %s::uuid)
                   )
                 ORDER BY attempt_number DESC, submitted_at DESC, id DESC
-                LIMIT 1
                 FOR UPDATE;
                 """,
                 (assignment_id, submitted_by, is_team_work, team_id, team_id),
             )
-            locked = await cur.fetchone()
+            all_rows = await cur.fetchall()
+            if any(
+                row["status"] == "graded" or row["score"] is not None
+                for row in all_rows
+            ):
+                raise SubmissionGradedError()
+            locked = all_rows[0] if all_rows else None
 
             if locked is not None:
                 if locked["status"] == "graded" or locked["score"] is not None:

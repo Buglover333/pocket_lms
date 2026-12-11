@@ -153,6 +153,7 @@ CREATE TABLE IF NOT EXISTS submissions (
 
 CREATE INDEX IF NOT EXISTS idx_submissions_team ON submissions (assignment_id, team_id, attempt_number);
 CREATE INDEX IF NOT EXISTS idx_submissions_user ON submissions (assignment_id, submitted_by, attempt_number);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_submissions_user_attempt ON submissions (assignment_id, submitted_by, attempt_number);
 
 -- 10. ТАБЛИЦА: files (Единый реестр файлов, ссылок и документов)
 CREATE TABLE IF NOT EXISTS files (

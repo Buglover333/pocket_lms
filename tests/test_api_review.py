@@ -278,9 +278,14 @@ class APIReviewTests(unittest.TestCase):
         self.assert_error(self.client.get('/api/get_course_data', params=params, headers=self.headers), 403)
         self.assertEqual(self.client.get('/api/get_course_data', params=params, headers=self.teacher_headers).status_code, 200)
 
-    def test_submitted_work_cannot_be_resubmitted_without_return(self):
+    def test_submitted_work_can_be_resubmitted_until_graded(self):
         self.setup_course()
         sid = self.submission().json()['id']
+        resub = self.client.post('/api/resubmit_work', params={'submission_id': sid},
+            json={'answer_text': 'Замена до оценки'}, headers=self.headers)
+        self.assertEqual(resub.status_code, 200, resub.text)
+        self.assertEqual(self.db.execute('SELECT answer_text FROM submissions WHERE id=%s', (sid,)).fetchone()['answer_text'], 'Замена до оценки')
+        self.db.execute("UPDATE submissions SET status='graded', score=90 WHERE id=%s", (sid,))
         self.assert_error(self.client.post('/api/resubmit_work', params={'submission_id': sid},
-            json={'answer_text': 'Замена'}, headers=self.headers), 409)
-        self.assertEqual(self.db.execute('SELECT answer_text FROM submissions WHERE id=%s', (sid,)).fetchone()['answer_text'], 'Работа')
+            json={'answer_text': 'После оценки'}, headers=self.headers), 409)
+        self.assertEqual(self.db.execute('SELECT answer_text FROM submissions WHERE id=%s', (sid,)).fetchone()['answer_text'], 'Замена до оценки')

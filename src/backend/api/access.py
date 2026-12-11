@@ -114,9 +114,13 @@ async def file_access(conn, user, file_id, *, write=False):
         submission, _, staff = await submission_access(
             conn, user, record["submission_id"]
         )
-        if write and (not owner or submission["status"] not in ("draft", "returned")):
-            if not user.get("is_admin"):
-                raise HTTPException(403, "Файлы отправленной работы нельзя изменять")
+        if write and not user.get("is_admin"):
+            if not owner:
+                raise HTTPException(403, "Нет доступа к изменению чужого файла")
+            if submission["status"] == "graded" or submission.get("score") is not None:
+                raise HTTPException(
+                    409, "Работа уже оценена, замена файла невозможна"
+                )
     elif not (owner or staff):
         if write or not await methods.can_view_profile_avatar(
             conn, file_id, user["id"]

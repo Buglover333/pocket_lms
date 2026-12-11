@@ -4306,7 +4306,7 @@
           "Файлы"
         ],
         "summary": "Delete File",
-        "description": "Удаление файла из базы данных и физическое удаление из S3 (если файл хранился в S3).",
+        "description": "Удаление файла из базы данных (COMMIT) и последующее удаление из S3 (best-effort).",
         "operationId": "delete_file_api_delete_file_delete",
         "security": [
           {
@@ -4462,7 +4462,7 @@
           "Файлы"
         ],
         "summary": "Complete File Upload",
-        "description": "Подтверждение загрузки в S3 после завершения передачи клиентом.",
+        "description": "Подтверждение загрузки в S3 после завершения передачи клиентом (без удержания транзакции на S3 I/O).",
         "operationId": "complete_file_upload_api_complete_file_upload_post",
         "security": [
           {
@@ -4865,9 +4865,10 @@
           },
           "max_score": {
             "type": "integer",
+            "maximum": 999.0,
             "exclusiveMinimum": 0.0,
             "title": "Max Score",
-            "description": "Максимальный балл (> 0)",
+            "description": "Максимальный балл (1..999)",
             "default": 100
           },
           "due_date": {
@@ -5004,9 +5005,10 @@
           },
           "max_score": {
             "type": "integer",
+            "maximum": 999.0,
             "exclusiveMinimum": 0.0,
             "title": "Max Score",
-            "description": "Максимальный балл (> 0)",
+            "description": "Максимальный балл (1..999)",
             "default": 100
           },
           "due_date": {
@@ -5382,6 +5384,7 @@
             "anyOf": [
               {
                 "type": "integer",
+                "maximum": 999.0,
                 "exclusiveMinimum": 0.0
               },
               {
@@ -5585,9 +5588,10 @@
           },
           "max_score": {
             "type": "integer",
+            "maximum": 999.0,
             "exclusiveMinimum": 0.0,
             "title": "Max Score",
-            "description": "Максимальный балл (> 0)",
+            "description": "Максимальный балл (1..999)",
             "default": 100
           },
           "due_date": {
@@ -8009,7 +8013,7 @@
               "format": "uuid"
             },
             "type": "array",
-            "maxItems": 20,
+            "maxItems": 1,
             "title": "File Ids"
           },
           "assignment_id": {
@@ -8292,7 +8296,7 @@
               "format": "uuid"
             },
             "type": "array",
-            "maxItems": 20,
+            "maxItems": 1,
             "title": "File Ids"
           },
           "answer_text": {

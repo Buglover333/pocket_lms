@@ -9,6 +9,7 @@ from pydantic import (
     ConfigDict,
     EmailStr,
     Field,
+    StrictInt,
     field_validator,
     model_validator,
 )
@@ -408,7 +409,9 @@ class AssignmentBase(BaseModel):
     is_team_work: bool = Field(
         default=False, description="Командное задание (True) или индивидуальное (False)"
     )
-    max_score: int = Field(default=100, gt=0, description="Максимальный балл (> 0)")
+    max_score: StrictInt = Field(
+        default=100, gt=0, le=999, description="Максимальный балл (1..999)"
+    )
     due_date: datetime | None = Field(None, description="Дедлайн сдачи")
     template_file_id: UUID | None = Field(
         None, description="Шаблон / методичка из files"
@@ -458,7 +461,7 @@ class AssignmentUpdateRequest(BaseModel):
     description_markdown: str | None = None
     target_type: AssignmentTargetType | None = None
     is_team_work: bool | None = None
-    max_score: int | None = Field(None, gt=0)
+    max_score: StrictInt | None = Field(None, gt=0, le=999)
     due_date: datetime | None = None
     template_file_id: UUID | None = None
     is_published: bool | None = None
@@ -531,7 +534,7 @@ SubmissionStatus = Literal["draft", "submitted", "in_review", "graded", "returne
 
 
 class SubmissionCreateRequest(BaseModel):
-    file_ids: list[UUID] = Field(default_factory=list, max_length=20)
+    file_ids: list[UUID] = Field(default_factory=list, max_length=1)
     assignment_id: UUID = Field(..., description="ID задания")
     team_id: UUID | None = Field(
         None, description="Команда (если задание командное, иначе NULL)"
@@ -546,7 +549,7 @@ class SubmissionCreateRequest(BaseModel):
 
 
 class SubmissionUpdateRequest(BaseModel):
-    file_ids: list[UUID] = Field(default_factory=list, max_length=20)
+    file_ids: list[UUID] = Field(default_factory=list, max_length=1)
     answer_text: str | None = None
     status: SubmissionStatus | None = None
 

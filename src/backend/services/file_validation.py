@@ -1,12 +1,14 @@
 """Unified file upload validation: size limit (25 MB), extension/MIME allowlist,
-magic-byte verification, filename sanitization, and safe download headers.
+magic-byte & OOXML archive verification, filename sanitization, and safe download headers.
 """
 
 from __future__ import annotations
 
+import asyncio
 import re
 import tempfile
 import urllib.parse
+import zipfile
 from dataclasses import dataclass
 from pathlib import PurePosixPath
 from typing import IO, Literal
@@ -16,6 +18,7 @@ from fastapi import HTTPException, UploadFile
 MAX_FILE_SIZE_BYTES = 25 * 1024 * 1024
 READ_CHUNK_SIZE = 1024 * 1024
 SPOOL_RAM_THRESHOLD_BYTES = 2 * 1024 * 1024
+HEADER_INSPECT_BYTES = 512
 MAX_S3_FILENAME_LENGTH = 100
 MAX_DISPLAY_FILENAME_LENGTH = 255
 
@@ -39,6 +42,14 @@ TEXT_CODE_EXTENSIONS: frozenset[str] = frozenset(
         ".dbml",
     }
 )
+
+# OOXML / OpenDocument containers: (required_entry, required_prefix_or_none)
+OOXML_ARCHIVE_SPECS: dict[str, tuple[str, str | None]] = {
+    ".docx": ("[Content_Types].xml", "word/"),
+    ".xlsx": ("[Content_Types].xml", "xl/"),
+    ".pptx": ("[Content_Types].xml", "ppt/"),
+    ".odt": ("mimetype", None),
+}
 
 ALLOWED_EXTENSION_SPECS: dict[str, tuple[FileCategory, str, frozenset[str]]] = {
     # Documents
@@ -252,7 +263,17 @@ ALLOWED_EXTENSION_SPECS: dict[str, tuple[FileCategory, str, frozenset[str]]] = {
 ALLOWED_EXTENSIONS: frozenset[str] = frozenset(ALLOWED_EXTENSION_SPECS)
 
 _ZIP_SIGNATURES = (b"PK\x03\x04", b"PK\x05\x06", b"PK\x07\x08")
-_EXECUTABLE_SIGNATURES = (b"MZ", b"\x7fELF")
+_OLE2_SIGNATURE = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"
+# PE (Windows MZ), ELF (Linux), Mach-O 32/64/Fat (macOS)
+_EXECUTABLE_SIGNATURES = (
+    b"MZ",
+    b"\x7fELF",
+    b"\xfe\xed\xfa\xce",
+    b"\xfe\xed\xfa\xcf",
+    b"\xce\xfa\xed\xfe",
+    b"\xcf\xfa\xed\xfe",
+    b"\xca\xfe\xba\xbe",
+)
 
 _CONTROL_CHARS_RE = re.compile(r"[\x00-\x1f\x7f]")
 _UNSAFE_KEY_CHARS_RE = re.compile(r"[^A-Za-z0-9._-]+")
@@ -260,7 +281,7 @@ _UNSAFE_KEY_CHARS_RE = re.compile(r"[^A-Za-z0-9._-]+")
 
 @dataclass
 class ValidatedUpload:
-    """Validated file buffered in a SpooledTemporaryFile (spills to disk past 2 MB)."""
+    """Validated file ready to upload to S3 (validates UploadFile.file in-place without extra copy)."""
 
     spool_file: IO[bytes]
     display_name: str
@@ -269,9 +290,11 @@ class ValidatedUpload:
     size_bytes: int
     mime_type: str
     file_type: FileCategory
+    _owns_file: bool = False
 
     def close(self) -> None:
-        self.spool_file.close()
+        if self._owns_file:
+            self.spool_file.close()
 
 
 def normalize_mime_type(mime_type: str | None) -> str:
@@ -282,8 +305,7 @@ def normalize_mime_type(mime_type: str | None) -> str:
 
 def extract_extension(filename: str | None) -> str:
     cleaned = clean_display_filename(filename or "")
-    suffix = PurePosixPath(cleaned).suffix.lower()
-    return suffix
+    return PurePosixPath(cleaned).suffix.lower()
 
 
 def clean_display_filename(filename: str) -> str:
@@ -298,8 +320,11 @@ def clean_display_filename(filename: str) -> str:
         return "file"
     if len(base) > MAX_DISPLAY_FILENAME_LENGTH:
         suffix = PurePosixPath(base).suffix
-        stem = base[: MAX_DISPLAY_FILENAME_LENGTH - len(suffix)]
-        base = f"{stem}{suffix}"
+        if len(suffix) >= MAX_DISPLAY_FILENAME_LENGTH:
+            base = base[:MAX_DISPLAY_FILENAME_LENGTH]
+        else:
+            stem = base[: MAX_DISPLAY_FILENAME_LENGTH - len(suffix)]
+            base = f"{stem}{suffix}"
     return base
 
 
@@ -308,6 +333,8 @@ def sanitize_filename(filename: str, max_length: int = MAX_S3_FILENAME_LENGTH) -
     display = clean_display_filename(filename)
     path = PurePosixPath(display)
     ext = re.sub(r"[^a-z0-9.]", "", path.suffix.lower())
+    if len(ext) >= max_length:
+        ext = ext[: max(0, max_length - 4)]
     stem = _UNSAFE_KEY_CHARS_RE.sub("_", path.stem).strip("._-")
     if not stem:
         stem = "file"
@@ -376,8 +403,11 @@ def validate_file_metadata(
 
 
 def validate_magic_bytes(extension: str, header: bytes) -> None:
-    """Verify binary file signatures to block spoofed extensions (e.g. .exe renamed to .pdf)."""
+    """Verify file signatures and reject executables/spoofed formats."""
     ext = extension.lower()
+    if header.startswith(_EXECUTABLE_SIGNATURES):
+        raise HTTPException(415, "Загрузка исполняемых файлов запрещена")
+
     if ext == ".pdf":
         if not header.startswith(b"%PDF-"):
             raise HTTPException(415, "Содержимое файла не соответствует формату PDF")
@@ -390,12 +420,25 @@ def validate_magic_bytes(extension: str, header: bytes) -> None:
     elif ext == ".webp":
         if len(header) < 12 or header[:4] != b"RIFF" or header[8:12] != b"WEBP":
             raise HTTPException(415, "Содержимое файла не соответствует формату WebP")
-    elif ext in (".zip", ".docx", ".xlsx", ".pptx", ".odt"):
-        if not header.startswith(_ZIP_SIGNATURES):
+    elif ext == ".rtf":
+        if not header.startswith(b"{\\rtf"):
+            raise HTTPException(415, "Содержимое файла не соответствует формату RTF")
+    elif ext in (".doc", ".xls", ".ppt"):
+        if not header.startswith(_OLE2_SIGNATURE):
             raise HTTPException(
                 415,
                 f"Содержимое файла не соответствует формату {ext.lstrip('.').upper()}",
             )
+    elif ext in OOXML_ARCHIVE_SPECS:
+        # Reject empty ZIP (PK\x05\x06) and spanned ZIP (PK\x07\x08); require local file header PK\x03\x04.
+        if not header.startswith(b"PK\x03\x04"):
+            raise HTTPException(
+                415,
+                f"Содержимое файла не соответствует формату {ext.lstrip('.').upper()}",
+            )
+    elif ext == ".zip":
+        if not header.startswith(_ZIP_SIGNATURES):
+            raise HTTPException(415, "Содержимое файла не соответствует формату ZIP")
     elif ext == ".7z":
         if not header.startswith(b"7z\xbc\xaf\x27\x1c"):
             raise HTTPException(415, "Содержимое файла не соответствует формату 7Z")
@@ -405,9 +448,45 @@ def validate_magic_bytes(extension: str, header: bytes) -> None:
     elif ext == ".gz":
         if not header.startswith(b"\x1f\x8b"):
             raise HTTPException(415, "Содержимое файла не соответствует формату GZIP")
-    elif ext not in TEXT_CODE_EXTENSIONS:
-        if header.startswith(_EXECUTABLE_SIGNATURES):
-            raise HTTPException(415, "Загрузка исполняемых файлов запрещена")
+
+    if ext in TEXT_CODE_EXTENSIONS and b"\x00" in header:
+        raise HTTPException(
+            415,
+            f"Текстовый файл формата {ext} содержит недопустимые бинарные байты",
+        )
+
+
+def validate_ooxml_archive(extension: str, file_obj: IO[bytes]) -> None:
+    """Inspect OOXML/ODT ZIP central directory without extracting any entries."""
+    ext = extension.lower()
+    spec = OOXML_ARCHIVE_SPECS.get(ext)
+    if spec is None:
+        return
+    required_entry, required_prefix = spec
+    try:
+        file_obj.seek(0)
+        with zipfile.ZipFile(file_obj, mode="r") as archive:
+            names = set(archive.namelist())
+    except (zipfile.BadZipFile, OSError, ValueError) as exc:
+        raise HTTPException(
+            415,
+            f"Повреждённый или некорректный архив формата {ext.lstrip('.').upper()}",
+        ) from exc
+    finally:
+        file_obj.seek(0)
+
+    if required_entry not in names:
+        raise HTTPException(
+            415,
+            f"Содержимое архива не соответствует формату {ext.lstrip('.').upper()}",
+        )
+    if required_prefix is not None and not any(
+        name.startswith(required_prefix) for name in names
+    ):
+        raise HTTPException(
+            415,
+            f"Содержимое архива не соответствует формату {ext.lstrip('.').upper()}",
+        )
 
 
 def validate_file_size(size_bytes: int) -> None:
@@ -417,16 +496,63 @@ def validate_file_size(size_bytes: int) -> None:
         raise HTTPException(413, "Размер файла превышает 25 МБ")
 
 
-async def validate_and_spool_upload(upload: UploadFile) -> ValidatedUpload:
-    """Validate an incoming FastAPI UploadFile in chunks without reading >25 MB into RAM.
+def _validate_existing_file_sync(file_obj: IO[bytes], ext: str) -> int:
+    """Validate UploadFile.file in-place in a worker thread without creating a second copy."""
+    file_obj.seek(0)
+    total_size = 0
+    header_buf = bytearray()
 
-    Caller MUST close the returned ValidatedUpload when done.
+    while True:
+        chunk = file_obj.read(READ_CHUNK_SIZE)
+        if not chunk:
+            break
+        total_size += len(chunk)
+        if total_size > MAX_FILE_SIZE_BYTES:
+            raise HTTPException(413, "Размер файла превышает 25 МБ")
+        if len(header_buf) < HEADER_INSPECT_BYTES:
+            needed = HEADER_INSPECT_BYTES - len(header_buf)
+            header_buf.extend(chunk[:needed])
+
+    if total_size == 0:
+        raise HTTPException(400, "Файл пустой")
+
+    validate_magic_bytes(ext, bytes(header_buf))
+    if ext in OOXML_ARCHIVE_SPECS:
+        validate_ooxml_archive(ext, file_obj)
+    file_obj.seek(0)
+    return total_size
+
+
+async def validate_and_spool_upload(upload: UploadFile) -> ValidatedUpload:
+    """Validate an incoming UploadFile without duplicating its buffer on disk.
+
+    Real FastAPI UploadFile objects already have an underlying SpooledTemporaryFile
+    (`upload.file`), which is validated in-place in a worker thread.
     """
     display_name, safe_name, file_type, effective_mime, ext = validate_file_metadata(
         upload.filename, upload.content_type
     )
 
-    spool = tempfile.SpooledTemporaryFile(max_size=SPOOL_RAM_THRESHOLD_BYTES, mode="w+b")
+    backing_file = getattr(upload, "file", None)
+    if backing_file is not None:
+        total_size = await asyncio.to_thread(
+            _validate_existing_file_sync, backing_file, ext
+        )
+        return ValidatedUpload(
+            spool_file=backing_file,
+            display_name=display_name,
+            safe_filename=safe_name,
+            extension=ext,
+            size_bytes=total_size,
+            mime_type=effective_mime,
+            file_type=file_type,
+            _owns_file=False,
+        )
+
+    # Fallback for async-only stream mocks without a backing file object.
+    spool = tempfile.SpooledTemporaryFile(
+        max_size=SPOOL_RAM_THRESHOLD_BYTES, mode="w+b"
+    )
     total_size = 0
     header_buf = bytearray()
 
@@ -438,8 +564,8 @@ async def validate_and_spool_upload(upload: UploadFile) -> ValidatedUpload:
             total_size += len(chunk)
             if total_size > MAX_FILE_SIZE_BYTES:
                 raise HTTPException(413, "Размер файла превышает 25 МБ")
-            if len(header_buf) < 32:
-                needed = 32 - len(header_buf)
+            if len(header_buf) < HEADER_INSPECT_BYTES:
+                needed = HEADER_INSPECT_BYTES - len(header_buf)
                 header_buf.extend(chunk[:needed])
             spool.write(chunk)
 
@@ -447,6 +573,8 @@ async def validate_and_spool_upload(upload: UploadFile) -> ValidatedUpload:
             raise HTTPException(400, "Файл пустой")
 
         validate_magic_bytes(ext, bytes(header_buf))
+        if ext in OOXML_ARCHIVE_SPECS:
+            await asyncio.to_thread(validate_ooxml_archive, ext, spool)
         spool.seek(0)
         return ValidatedUpload(
             spool_file=spool,
@@ -456,6 +584,7 @@ async def validate_and_spool_upload(upload: UploadFile) -> ValidatedUpload:
             size_bytes=total_size,
             mime_type=effective_mime,
             file_type=file_type,
+            _owns_file=True,
         )
     except Exception:
         spool.close()

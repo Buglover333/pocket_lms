@@ -1020,6 +1020,35 @@ async def get_submission_by_id(
         return await cur.fetchone()
 
 
+async def lock_submission_for_update(
+    conn: psycopg.AsyncConnection, submission_id: UUID
+) -> dict | None:
+    """Заблокировать строку сдачи FOR UPDATE перед проверкой статуса и изменением файлов."""
+    query = "SELECT * FROM submissions WHERE id = %s FOR UPDATE;"
+    async with conn.cursor(row_factory=dict_row) as cur:
+        await cur.execute(query, (submission_id,))
+        return await cur.fetchone()
+
+
+async def count_submission_files(
+    conn: psycopg.AsyncConnection, submission_id: UUID
+) -> int:
+    """Количество файлов (включая pending), уже привязанных к сдаче."""
+    query = "SELECT count(*) AS n FROM files WHERE submission_id = %s;"
+    async with conn.cursor(row_factory=dict_row) as cur:
+        await cur.execute(query, (submission_id,))
+        row = await cur.fetchone()
+        return int(row["n"]) if row else 0
+
+
+async def commit_transaction(conn: psycopg.AsyncConnection) -> None:
+    await conn.commit()
+
+
+async def rollback_transaction(conn: psycopg.AsyncConnection) -> None:
+    await conn.rollback()
+
+
 async def get_submissions_by_assignment(
     conn: psycopg.AsyncConnection, assignment_id: UUID, status: str | None = None
 ) -> list[dict]:
@@ -1104,6 +1133,10 @@ async def get_assignment_student_submissions(
             SELECT fl.id, fl.file_name, fl.size_bytes, fl.mime_type
             FROM files fl
             WHERE fl.submission_id = s.id
+              AND (
+                  COALESCE(fl.meta->>'storage', '') <> 's3'
+                  OR fl.meta->>'upload_status' = 'ready'
+              )
             ORDER BY fl.created_at DESC, fl.id DESC
             LIMIT 1
         ) f ON s.id IS NOT NULL

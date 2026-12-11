@@ -6,16 +6,21 @@ from __future__ import annotations
 
 import asyncio
 import io
+import os
+import socket
 import sys
 import unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 from uuid import uuid4
+import zipfile
 
 if sys.platform == "win32":
     asyncio.set_event_loop_policy(asyncio.WindowsSelectorEventLoopPolicy())
 
+import boto3
+from botocore.exceptions import ClientError
 from fastapi import HTTPException, UploadFile
 from starlette.datastructures import Headers
 
@@ -24,11 +29,48 @@ from backend.s3 import storage
 from backend.services.file_validation import (
     MAX_FILE_SIZE_BYTES,
     build_content_disposition,
+    clean_display_filename,
     sanitize_filename,
     validate_and_spool_upload,
     validate_file_metadata,
     validate_magic_bytes,
 )
+
+
+def _make_zip_bytes(entries: dict[str, bytes]) -> bytes:
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as zf:
+        for name, data in entries.items():
+            zf.writestr(name, data)
+    return buf.getvalue()
+
+
+def _make_valid_docx() -> bytes:
+    return _make_zip_bytes(
+        {"[Content_Types].xml": b"<Types/>", "word/document.xml": b"<w:document/>"}
+    )
+
+
+def _make_valid_xlsx() -> bytes:
+    return _make_zip_bytes(
+        {"[Content_Types].xml": b"<Types/>", "xl/workbook.xml": b"<workbook/>"}
+    )
+
+
+def _make_valid_pptx() -> bytes:
+    return _make_zip_bytes(
+        {"[Content_Types].xml": b"<Types/>", "ppt/presentation.xml": b"<p:presentation/>"}
+    )
+
+
+def _make_valid_odt() -> bytes:
+    return _make_zip_bytes({"mimetype": b"application/vnd.oasis.opendocument.text"})
+
+
+def _find_free_port() -> int:
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+        sock.bind(("127.0.0.1", 0))
+        return sock.getsockname()[1]
 
 
 class _ChunkedDummyUpload:
@@ -91,17 +133,49 @@ class FileValidationUnitTests(unittest.TestCase):
                 self.assertEqual(ctx.exception.status_code, 415)
 
     def test_spoofed_magic_bytes_return_415(self):
+        empty_zip = _make_zip_bytes({})
+        plain_zip = _make_zip_bytes({"readme.txt": b"hello"})
         cases = [
             ("fake.pdf", b"MZ\x90\x00\x03\x00fake-exe", "application/pdf"),
             ("fake.png", b"NOT-A-PNG-HEADER", "image/png"),
             ("fake.jpg", b"GIF89a-not-jpeg", "image/jpeg"),
             ("fake.webp", b"RIFF1234AVI ", "image/webp"),
             ("fake.zip", b"not-a-zip-archive", "application/zip"),
+            ("fake.rtf", b"not-an-rtf-file", "application/rtf"),
+            ("fake.doc", b"not-ole2-document", "application/msword"),
+            ("fake.xls", b"not-ole2-sheet", "application/vnd.ms-excel"),
+            ("fake.ppt", b"not-ole2-slides", "application/vnd.ms-powerpoint"),
             (
                 "fake.docx",
                 b"MZ\x90\x00not-a-docx",
                 "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
             ),
+            (
+                "empty_zip.docx",
+                empty_zip,
+                "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            ),
+            (
+                "plain_zip.docx",
+                plain_zip,
+                "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            ),
+            (
+                "wrong_ooxml.xlsx",
+                _make_valid_docx(),
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            ),
+            (
+                "wrong_odt.odt",
+                plain_zip,
+                "application/vnd.oasis.opendocument.text",
+            ),
+            # Executables and NUL bytes disguised as text/code extensions
+            ("pe.txt", b"MZ\x90\x00\x03\x00binary", "text/plain"),
+            ("elf.py", b"\x7fELF\x02\x01\x01\x00binary", "text/plain"),
+            ("macho.sql", b"\xcf\xfa\xed\xfebinary", "text/plain"),
+            ("nul.py", b"print('hi')\x00binary", "text/plain"),
+            ("nul.txt", b"hello\x00world", "text/plain"),
         ]
         for filename, payload, mime in cases:
             with self.subTest(filename=filename):
@@ -115,14 +189,34 @@ class FileValidationUnitTests(unittest.TestCase):
             ("report.pdf", b"%PDF-1.7\ncontent", "application/pdf", "document"),
             (
                 "lab.docx",
-                b"PK\x03\x04docx-body",
+                _make_valid_docx(),
                 "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
                 "document",
             ),
+            (
+                "table.xlsx",
+                _make_valid_xlsx(),
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                "document",
+            ),
+            (
+                "slides.pptx",
+                _make_valid_pptx(),
+                "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+                "document",
+            ),
+            (
+                "doc.odt",
+                _make_valid_odt(),
+                "application/vnd.oasis.opendocument.text",
+                "document",
+            ),
+            ("legacy.doc", b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1ole2", "application/msword", "document"),
+            ("notes.rtf", b"{\\rtf1\\ansi Hello}", "application/rtf", "document"),
             ("solution.py", b"print('ok')\n", "text/plain", "document"),
             ("schema.sql", b"SELECT 1;\n", "application/octet-stream", "document"),
             ("diagram.dbml", b"Table users { id uuid }", "text/plain", "document"),
-            ("archive.zip", b"PK\x03\x04zip-body", "application/zip", "archive"),
+            ("archive.zip", _make_zip_bytes({"a.txt": b"1"}), "application/zip", "archive"),
             ("shot.png", b"\x89PNG\r\n\x1a\nrest", "image/png", "image"),
             ("photo.jpg", b"\xff\xd8\xff\xe0jpeg", "image/jpeg", "image"),
             ("pic.webp", b"RIFF\x10\x00\x00\x00WEBP", "image/webp", "image"),
@@ -134,6 +228,7 @@ class FileValidationUnitTests(unittest.TestCase):
                 try:
                     self.assertEqual(validated.size_bytes, len(payload))
                     self.assertEqual(validated.file_type, expected_type)
+                    self.assertIs(validated.spool_file, upload.file)
                     self.assertEqual(validated.spool_file.read(), payload)
                 finally:
                     validated.close()
@@ -143,11 +238,70 @@ class FileValidationUnitTests(unittest.TestCase):
         self.assertNotIn("/", sanitize_filename("a/b\\c\x00\r\n.pdf"))
         self.assertNotIn("..", sanitize_filename("..hidden..file.py"))
         self.assertLessEqual(len(sanitize_filename("a" * 300 + ".docx")), 100)
+        # Long suffix >= 255 must still be capped to <= 255
+        long_suffix_name = "a." + ("x" * 300)
+        self.assertLessEqual(len(clean_display_filename(long_suffix_name)), 255)
         disp = build_content_disposition("Отчёт лаб 1.pdf")
         self.assertTrue(disp.startswith("attachment;"))
         self.assertIn("UTF-8''", disp)
         self.assertEqual(MAX_FILE_SIZE_BYTES, 25 * 1024 * 1024)
         self.assertEqual(storage.MAX_SIZE, 25 * 1024 * 1024)
+
+    def test_s3_client_supabase_compat_headers_and_caching(self):
+        port = _find_free_port()
+        endpoint = f"http://127.0.0.1:{port}"
+        env = {
+            "S3_BUCKET": "compat-bucket",
+            "S3_ENDPOINT_URL": endpoint,
+            "AWS_ACCESS_KEY_ID": "key1",
+            "AWS_SECRET_ACCESS_KEY": "secret1",
+            "AWS_DEFAULT_REGION": "eu-central-1",
+            "S3_ADDRESSING_STYLE": "path",
+        }
+        storage._cached_s3_client.cache_clear()
+        with patch.dict(os.environ, env):
+            client1, bucket1 = storage.configuration()
+            client2, bucket2 = storage.configuration()
+            self.assertEqual(bucket1, "compat-bucket")
+            self.assertEqual(bucket2, "compat-bucket")
+            self.assertIs(client1, client2)
+            self.assertEqual(client1._client_config.request_checksum_calculation, "when_required")
+            self.assertEqual(client1._client_config.response_checksum_validation, "when_required")
+            self.assertEqual(client1._client_config.s3, {"addressing_style": "path"})
+
+            # Inspect exact signed wire headers passed to http_session.send for PutObject
+            captured_headers = {}
+
+            def fake_send(prepared_request):
+                for k, v in prepared_request.headers.items():
+                    key = k.decode("utf-8") if isinstance(k, bytes) else str(k)
+                    val = v.decode("utf-8") if isinstance(v, bytes) else str(v)
+                    captured_headers[key.lower()] = val
+                resp = MagicMock()
+                resp.status_code = 200
+                resp.headers = {}
+                resp.content = b""
+                return resp
+
+            with patch.object(client1._endpoint.http_session, "send", side_effect=fake_send):
+                client1.put_object(
+                    Bucket="compat-bucket",
+                    Key="submissions/test/file.pdf",
+                    Body=b"%PDF-1.4\nhello",
+                    ContentType="application/pdf",
+                )
+
+            self.assertIn("authorization", captured_headers)
+            self.assertNotIn("aws-chunked", captured_headers.get("content-encoding", "").lower())
+            self.assertNotEqual(
+                captured_headers.get("x-amz-content-sha256", ""),
+                "STREAMING-UNSIGNED-PAYLOAD-TRAILER",
+            )
+
+        # Changing env vars produces a distinct cached client
+        with patch.dict(os.environ, {**env, "AWS_ACCESS_KEY_ID": "key2"}):
+            client3, _ = storage.configuration()
+            self.assertIsNot(client1, client3)
 
 
 class AssignmentsCourse216Tests(unittest.TestCase):
@@ -654,6 +808,273 @@ class AssignmentsCourse216Tests(unittest.TestCase):
         self.assertTrue(dl.headers["content-disposition"].startswith("attachment;"))
         self.assertEqual(dl.headers["x-content-type-options"], "nosniff")
         fake_body.close.assert_called_once()
+
+    def test_max_score_strict_int_bounds_and_single_file_policy(self):
+        course = self._create_course()
+        self._add_member(course["id"], self.student["id"])
+
+        # max_score=1000 (>999) and max_score=true (bool) -> 422
+        for bad_max in (0, -5, 1000, True, "100"):
+            with self.subTest(bad_max=bad_max):
+                r = self.client.post(
+                    "/api/create_assignment",
+                    json={
+                        "discipline_id": str(course["id"]),
+                        "title": "Задание",
+                        "description_markdown": "ТЗ",
+                        "max_score": bad_max,
+                    },
+                    headers=self.teacher_headers,
+                )
+                self.assert_error(r, 422)
+
+        aid = self.client.post(
+            "/api/create_assignment",
+            json={
+                "discipline_id": str(course["id"]),
+                "title": "Задание 1 файл",
+                "description_markdown": "ТЗ",
+                "max_score": 100,
+            },
+            headers=self.teacher_headers,
+        ).json()["id"]
+
+        # Update with max_score=1000 or True -> 422
+        for bad_max in (1000, True):
+            self.assert_error(
+                self.client.patch(
+                    "/api/update_assignment",
+                    params={"assignment_id": aid},
+                    json={"max_score": bad_max},
+                    headers=self.teacher_headers,
+                ),
+                422,
+            )
+
+        # >1 file_ids on submit_work -> 422
+        self.assert_error(
+            self.client.post(
+                "/api/submit_work",
+                json={
+                    "assignment_id": aid,
+                    "submitted_by": str(self.student["id"]),
+                    "file_ids": [str(uuid4()), str(uuid4())],
+                },
+                headers=self.student_headers,
+            ),
+            422,
+        )
+
+        # Pending S3 file must not shadow ready file in teacher's submissions list
+        sub_id = self.db.execute(
+            "INSERT INTO submissions (assignment_id, submitted_by, status) VALUES (%s, %s, 'returned') RETURNING id",
+            (aid, self.student["id"]),
+        ).fetchone()["id"]
+        ready_fid = self.db.execute(
+            """INSERT INTO files (uploader_id, submission_id, file_type, url, file_name, size_bytes, mime_type, meta, created_at)
+               VALUES (%s, %s, 'document', 's3://b/ready', 'ready.pdf', 100, 'application/pdf',
+                       '{"storage":"s3","bucket":"b","key":"ready","upload_status":"ready"}'::jsonb, now() - interval '1 minute')
+               RETURNING id""",
+            (self.student["id"], sub_id),
+        ).fetchone()["id"]
+        self.db.execute(
+            """INSERT INTO files (uploader_id, submission_id, file_type, url, file_name, size_bytes, mime_type, meta, created_at)
+               VALUES (%s, %s, 'document', 's3://b/pending', 'pending.pdf', 100, 'application/pdf',
+                       '{"storage":"s3","bucket":"b","key":"pending","upload_status":"pending"}'::jsonb, now())""",
+            (self.student["id"], sub_id),
+        )
+        t_rows = self.client.get(
+            f"/api/assignments/{aid}/submissions", headers=self.teacher_headers
+        ).json()
+        self.assertEqual(t_rows[0]["file"]["file_id"], str(ready_fid))
+
+        # Direct create_file_upload / upload_file with submission_id when submission already has a file -> 409
+        self.assert_error(
+            self.client.post(
+                "/api/create_file_upload",
+                json={
+                    "file_name": "extra.pdf",
+                    "file_type": "document",
+                    "mime_type": "application/pdf",
+                    "size_bytes": 100,
+                    "submission_id": str(sub_id),
+                },
+                headers=self.student_headers,
+            ),
+            409,
+        )
+        self.assert_error(
+            self.client.post(
+                "/api/upload_file",
+                json={
+                    "file_name": "extra.pdf",
+                    "file_type": "document",
+                    "url": "https://example.com/extra.pdf",
+                    "submission_id": str(sub_id),
+                },
+                headers=self.student_headers,
+            ),
+            409,
+        )
+
+    def test_download_file_idor_and_access_matrix(self):
+        course = self._create_course()
+        foreign_course = self._create_course(title="Чужой курс")
+        other_student = self.create_user()
+        left_student = self.create_user()
+        foreign_teacher = self.create_user()
+
+        self._add_member(course["id"], self.student["id"], "student", "active")
+        self._add_member(course["id"], other_student["id"], "student", "active")
+        self._add_member(course["id"], left_student["id"], "student", "left")
+        self._add_member(foreign_course["id"], foreign_teacher["id"], "teacher", "active")
+
+        aid = self.client.post(
+            "/api/create_assignment",
+            json={
+                "discipline_id": str(course["id"]),
+                "title": "IDOR тест",
+                "description_markdown": "ТЗ",
+            },
+            headers=self.teacher_headers,
+        ).json()["id"]
+        sub_id = self.db.execute(
+            "INSERT INTO submissions (assignment_id, submitted_by, status) VALUES (%s, %s, 'submitted') RETURNING id",
+            (aid, self.student["id"]),
+        ).fetchone()["id"]
+        ready_fid = self.db.execute(
+            """INSERT INTO files (uploader_id, submission_id, file_type, url, file_name, size_bytes, mime_type, meta)
+               VALUES (%s, %s, 'document', 's3://b/k', 'secret.pdf', 10, 'application/pdf',
+                       '{"storage":"s3","bucket":"b","key":"k","upload_status":"ready"}'::jsonb)
+               RETURNING id""",
+            (self.student["id"], sub_id),
+        ).fetchone()["id"]
+        pending_fid = self.db.execute(
+            """INSERT INTO files (uploader_id, file_type, url, file_name, size_bytes, mime_type, meta)
+               VALUES (%s, 'document', 's3://b/p', 'p.pdf', 10, 'application/pdf',
+                       '{"storage":"s3","bucket":"b","key":"p","upload_status":"pending"}'::jsonb)
+               RETURNING id""",
+            (self.student["id"],),
+        ).fetchone()["id"]
+
+        # 401 unauthenticated
+        self.assert_error(self.client.get(f"/api/files/{ready_fid}/download"), 401)
+        # 404 nonexistent
+        self.assert_error(
+            self.client.get(f"/api/files/{uuid4()}/download", headers=self.student_headers),
+            404,
+        )
+        # 409 pending
+        self.assert_error(
+            self.client.get(f"/api/files/{pending_fid}/download", headers=self.student_headers),
+            409,
+        )
+        # 403 other student same course, foreign teacher, left student
+        for u in (other_student, foreign_teacher, left_student):
+            h = {"Authorization": "Bearer " + self.token(u["id"])}
+            self.assert_error(
+                self.client.get(f"/api/files/{ready_fid}/download", headers=h), 403
+            )
+
+        # Course teacher CAN download student's submission file
+        fake_body = MagicMock()
+        fake_body.iter_chunks.return_value = iter([b"%PDF-1.4\nok"])
+        with patch(
+            "backend.api.routers.files.storage.get_object_stream",
+            return_value=(fake_body, "application/pdf", 11),
+        ):
+            ok = self.client.get(
+                f"/api/files/{ready_fid}/download", headers=self.teacher_headers
+            )
+        self.assertEqual(ok.status_code, 200, ok.text)
+        self.assertEqual(ok.headers["x-content-type-options"], "nosniff")
+
+    def test_complete_file_upload_rejects_spoofed_pdf_and_deletes_s3_object(self):
+        from moto.server import ThreadedMotoServer
+
+        port = _find_free_port()
+        endpoint = f"http://127.0.0.1:{port}"
+        bucket = "pocket-lms-magic-216"
+        server = ThreadedMotoServer(ip_address="127.0.0.1", port=port)
+        server.start()
+        self.addCleanup(server.stop)
+
+        s3 = boto3.client(
+            "s3",
+            endpoint_url=endpoint,
+            region_name="us-east-1",
+            aws_access_key_id="k",
+            aws_secret_access_key="s",
+        )
+        s3.create_bucket(Bucket=bucket)
+
+        env = {
+            "S3_BUCKET": bucket,
+            "S3_ENDPOINT_URL": endpoint,
+            "AWS_ACCESS_KEY_ID": "k",
+            "AWS_SECRET_ACCESS_KEY": "s",
+            "AWS_DEFAULT_REGION": "us-east-1",
+        }
+        storage._cached_s3_client.cache_clear()
+        with patch.dict(os.environ, env):
+            spoofed_payload = b"MZ\x90\x00fake-exe-as-pdf"
+            key = f"uploads/{self.student['id']}/{uuid4().hex}_evil.pdf"
+            s3.put_object(
+                Bucket=bucket,
+                Key=key,
+                Body=spoofed_payload,
+                ContentType="application/pdf",
+            )
+            fid = self.db.execute(
+                """INSERT INTO files (uploader_id, file_type, url, file_name, size_bytes, mime_type, meta)
+                   VALUES (%s, 'document', %s, 'evil.pdf', %s, 'application/pdf', %s::jsonb)
+                   RETURNING id""",
+                (
+                    self.student["id"],
+                    f"s3://{bucket}/{key}",
+                    len(spoofed_payload),
+                    f'{{"storage":"s3","bucket":"{bucket}","key":"{key}","upload_status":"pending"}}',
+                ),
+            ).fetchone()["id"]
+
+            r = self.client.post(
+                "/api/complete_file_upload",
+                params={"file_id": str(fid)},
+                headers=self.student_headers,
+            )
+            self.assert_error(r, 415)
+
+            # Spoofed object must be deleted from S3 and DB row remains pending
+            with self.assertRaises(ClientError) as ctx:
+                s3.head_object(Bucket=bucket, Key=key)
+            self.assertEqual(str(ctx.exception.response.get("Error", {}).get("Code")), "404")
+            row = self.db.execute("SELECT meta FROM files WHERE id = %s", (fid,)).fetchone()
+            self.assertEqual(row["meta"]["upload_status"], "pending")
+
+    def test_delete_file_does_not_delete_s3_object_on_db_rollback(self):
+        fid = self.db.execute(
+            """INSERT INTO files (uploader_id, file_type, url, file_name, size_bytes, mime_type, meta)
+               VALUES (%s, 'document', 's3://bucket/keep-me', 'keep.pdf', 10, 'application/pdf',
+                       '{"storage":"s3","bucket":"bucket","key":"keep-me","upload_status":"ready"}'::jsonb)
+               RETURNING id""",
+            (self.student["id"],),
+        ).fetchone()["id"]
+
+        with patch(
+            "backend.db.methods.commit_transaction",
+            side_effect=RuntimeError("Simulated DB commit failure"),
+        ), patch("backend.s3.storage.delete_object_best_effort") as mock_s3_del:
+            with self.assertRaises(RuntimeError):
+                self.client.delete(
+                    "/api/delete_file",
+                    params={"file_id": str(fid)},
+                    headers=self.student_headers,
+                )
+            mock_s3_del.assert_not_called()
+
+        # DB row still exists because commit failed and rolled back
+        still_there = self.db.execute("SELECT id FROM files WHERE id = %s", (fid,)).fetchone()
+        self.assertIsNotNone(still_there)
 
 
 if __name__ == "__main__":

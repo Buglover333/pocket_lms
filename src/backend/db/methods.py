@@ -827,6 +827,104 @@ async def get_discipline_deadlines(
         return await cur.fetchall()
 
 
+async def get_user_upcoming_deadlines(
+    conn: psycopg.AsyncConnection,
+    user_id: UUID,
+    *,
+    limit: int = 10,
+    days: int | None = None,
+    only_unsubmitted: bool = True,
+    role: str = "all",
+) -> list[dict]:
+    """Ближайшие дедлайны пользователя по всем активным опубликованным курсам одним SQL-запросом."""
+    conditions = [
+        "dm.user_id = %s",
+        "dm.status = 'active'",
+        "d.status = 'published'",
+        "a.is_published = TRUE",
+        "a.due_date IS NOT NULL",
+        "a.due_date >= now()",
+    ]
+    params: list[Any] = [user_id]
+
+    if days is not None:
+        conditions.append("a.due_date <= now() + make_interval(days => %s)")
+        params.append(days)
+
+    if role == "student":
+        conditions.append("dm.role = 'student'")
+    elif role == "teacher":
+        conditions.append("dm.role IN ('owner', 'teacher')")
+
+    conditions.append(
+        """(
+            dm.role IN ('owner', 'teacher')
+            OR (
+                (l.id IS NULL OR l.is_published = TRUE)
+                AND (
+                    a.target_type = 'all'
+                    OR EXISTS (
+                        SELECT 1 FROM assignment_targets atg
+                        WHERE atg.assignment_id = a.id
+                          AND atg.member_id = dm.id
+                    )
+                )
+            )
+        )"""
+    )
+
+    if only_unsubmitted:
+        conditions.append(
+            "(dm.role IN ('owner', 'teacher') OR s.status IS NULL OR s.status IN ('draft', 'returned'))"
+        )
+
+    where_sql = "\n          AND ".join(conditions)
+    params.append(limit)
+
+    query = f"""
+        SELECT a.id AS assignment_id,
+               a.title,
+               a.due_date,
+               d.id AS discipline_id,
+               d.title AS discipline_title,
+               dm.role AS course_role,
+               CASE
+                   WHEN dm.role = 'student' THEN COALESCE(s.status, 'not_submitted')
+                   ELSE NULL
+               END AS submission_status
+        FROM discipline_members dm
+        JOIN disciplines d ON d.id = dm.discipline_id
+        JOIN assignments a ON a.discipline_id = d.id
+        LEFT JOIN lessons l ON l.id = a.lesson_id
+        LEFT JOIN LATERAL (
+            SELECT sub.status
+            FROM submissions sub
+            WHERE dm.role = 'student'
+              AND sub.assignment_id = a.id
+              AND (
+                  sub.submitted_by = dm.user_id
+                  OR (
+                      a.is_team_work = TRUE
+                      AND dm.team_id IS NOT NULL
+                      AND sub.team_id = dm.team_id
+                      AND EXISTS (
+                          SELECT 1 FROM teams t
+                          WHERE t.id = dm.team_id AND t.discipline_id = d.id
+                      )
+                  )
+              )
+            ORDER BY sub.attempt_number DESC, sub.submitted_at DESC, sub.id DESC
+            LIMIT 1
+        ) s ON TRUE
+        WHERE {where_sql}
+        ORDER BY a.due_date ASC, a.id ASC
+        LIMIT %s;
+    """
+    async with conn.cursor(row_factory=dict_row) as cur:
+        await cur.execute(query, params)
+        return await cur.fetchall()
+
+
 async def update_assignment(
     conn: psycopg.AsyncConnection, assignment_id: UUID, data: AssignmentUpdateRequest
 ) -> dict | None:

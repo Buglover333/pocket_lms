@@ -2996,6 +2996,134 @@
         }
       }
     },
+    "/api/deadlines": {
+      "get": {
+        "tags": [
+          "Задания"
+        ],
+        "summary": "Get Deadlines",
+        "description": "Ближайшие дедлайны по всем курсам текущего пользователя.",
+        "operationId": "get_deadlines_api_deadlines_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 50,
+              "minimum": 1,
+              "default": 10,
+              "title": "Limit"
+            }
+          },
+          {
+            "name": "days",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "maximum": 365,
+                  "minimum": 1
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Days"
+            }
+          },
+          {
+            "name": "only_unsubmitted",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": true,
+              "title": "Only Unsubmitted"
+            }
+          },
+          {
+            "name": "role",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "student",
+                "teacher",
+                "all"
+              ],
+              "type": "string",
+              "default": "all",
+              "title": "Role"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/DeadlineItem"
+                  },
+                  "title": "Response Get Deadlines Api Deadlines Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Неверный формат запроса",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Требуется авторизация",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Запрошены данные другого пользователя",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Пользователь не найден",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/submit_work": {
       "post": {
         "tags": [
@@ -6419,6 +6547,72 @@
           "enrolled_at"
         ],
         "title": "CourseMemberResponse"
+      },
+      "DeadlineItem": {
+        "properties": {
+          "assignment_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Assignment Id"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "due_date": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Due Date"
+          },
+          "discipline_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Discipline Id"
+          },
+          "discipline_title": {
+            "type": "string",
+            "title": "Discipline Title"
+          },
+          "course_role": {
+            "type": "string",
+            "enum": [
+              "owner",
+              "teacher",
+              "student"
+            ],
+            "title": "Course Role"
+          },
+          "submission_status": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "not_submitted",
+                  "draft",
+                  "submitted",
+                  "in_review",
+                  "graded",
+                  "returned"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Submission Status"
+          }
+        },
+        "type": "object",
+        "required": [
+          "assignment_id",
+          "title",
+          "due_date",
+          "discipline_id",
+          "discipline_title",
+          "course_role"
+        ],
+        "title": "DeadlineItem",
+        "description": "Элемент общего списка ближайших дедлайнов пользователя по всем курсам."
       },
       "DeleteAccountRequest": {
         "properties": {

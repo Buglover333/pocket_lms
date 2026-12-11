@@ -37,6 +37,7 @@ POST /api/create_assignment — Create Assignment
 PATCH /api/update_assignment — Update Assignment
 DELETE /api/delete_assignment — Delete Assignment
 GET /api/get_calendar — Get Calendar
+GET /api/deadlines — Get Deadlines
 POST /api/submit_work — Submit Work
 POST /api/resubmit_work — Resubmit Work
 GET /api/get_submissions — Get Submissions

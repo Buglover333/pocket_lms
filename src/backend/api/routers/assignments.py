@@ -1,7 +1,7 @@
 """Задания и календарь дедлайнов."""
 
 from decimal import Decimal
-from typing import Any
+from typing import Any, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Query, status
@@ -15,7 +15,11 @@ from backend.api.access import (
 from backend.api.dependencies import AuthUser, Connection, check_is_teacher_or_admin
 from backend.api.errors import PROTECTED_ERRORS
 from backend.db import methods
-from backend.schemas.api import AssignmentDataResponse, CourseAssignmentItem
+from backend.schemas.api import (
+    AssignmentDataResponse,
+    CourseAssignmentItem,
+    DeadlineItem,
+)
 from backend.schemas.data import (
     AssignmentCreateRequest,
     AssignmentResponse,
@@ -244,3 +248,23 @@ async def get_calendar(
             if exc.status_code != 403:
                 raise
     return {"items": visible}
+
+
+@router.get("/deadlines", response_model=list[DeadlineItem])
+async def get_deadlines(
+    limit: int = Query(10, ge=1, le=50),
+    days: int | None = Query(None, ge=1, le=365),
+    only_unsubmitted: bool = Query(True),
+    role: Literal["student", "teacher", "all"] = Query("all"),
+    user: AuthUser = None,
+    conn: Connection = None,
+) -> list[dict[str, Any]]:
+    """Ближайшие дедлайны по всем курсам текущего пользователя."""
+    return await methods.get_user_upcoming_deadlines(
+        conn,
+        user["id"],
+        limit=limit,
+        days=days,
+        only_unsubmitted=only_unsubmitted,
+        role=role,
+    )

@@ -56,6 +56,7 @@
 | POST | `/api/assignments/{assignment_id}/submit` | Upload Submission File |
 | POST | `/api/resubmit_work` | Resubmit Work |
 | GET | `/api/get_submissions` | Get Submissions |
+| GET | `/api/submissions/recent` | Get Recent Submissions |
 | GET | `/api/assignments/{assignment_id}/submissions` | Get Assignment Submissions |
 | GET | `/api/get_submission_data` | Get Submission Data |
 | POST | `/api/grade_submission` | Grade Submission |
@@ -1611,6 +1612,43 @@ JSON-тело не передаётся.
     }
   ]
 }
+```
+
+Ошибки: 401 — нет/недействителен токен; 403 — нет доступа; 404 — объект не найден; 422 — неверные входные данные. Для завершения загрузки и повторной сдачи также возможен 409. Для S3 без конфигурации — 503. Конкретные применимые ошибки описаны в обработчиках.
+
+## GET /api/submissions/recent
+
+Лента последних сданных работ по всем опубликованным курсам преподавателя.
+
+| Параметр | Где | Тип | Обязателен |
+|---|---|---|---|
+| `limit` | query | integer | Нет |
+| `only_ungraded` | query | boolean | Нет |
+
+JSON-тело не передаётся.
+
+Успешный ответ: HTTP 200.
+
+Схема ответа: `array<RecentSubmissionItem>`.
+
+Пример формы ответа (синтетический):
+
+```json
+[
+  {
+    "submission_id": "00000000-0000-4000-8000-000000000001",
+    "assignment_id": "00000000-0000-4000-8000-000000000001",
+    "assignment_title": "Пример",
+    "discipline_id": "00000000-0000-4000-8000-000000000001",
+    "discipline_title": "Пример",
+    "student_id": "00000000-0000-4000-8000-000000000001",
+    "student_first_name": "Пример",
+    "student_last_name": "Пример",
+    "submitted_at": "2026-10-25T12:00:00Z",
+    "is_late": true,
+    "status": "submitted"
+  }
+]
 ```
 
 Ошибки: 401 — нет/недействителен токен; 403 — нет доступа; 404 — объект не найден; 422 — неверные входные данные. Для завершения загрузки и повторной сдачи также возможен 409. Для S3 без конфигурации — 503. Конкретные применимые ошибки описаны в обработчиках.

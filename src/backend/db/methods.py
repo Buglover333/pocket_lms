@@ -1600,6 +1600,99 @@ async def get_assignment_student_submissions(
         return await cur.fetchall()
 
 
+async def get_teacher_recent_submissions(
+    conn: psycopg.AsyncConnection,
+    teacher_id: UUID,
+    *,
+    limit: int = 10,
+    only_ungraded: bool = True,
+) -> list[dict]:
+    """Лента последних сданных работ по всем опубликованным курсам преподавателя одним SQL-запросом."""
+    status_filter = (
+        "ls.status = 'submitted' AND ls.score IS NULL"
+        if only_ungraded
+        else "ls.status IN ('submitted', 'graded')"
+    )
+
+    query = f"""
+        WITH ranked_submissions AS (
+            SELECT s.id AS submission_id,
+                   s.assignment_id,
+                   a.title AS assignment_title,
+                   d.id AS discipline_id,
+                   d.title AS discipline_title,
+                   s.submitted_by,
+                   s.submitted_at,
+                   s.is_late,
+                   s.status,
+                   s.score,
+                   ROW_NUMBER() OVER (
+                       PARTITION BY s.assignment_id,
+                                    (a.is_team_work AND s.team_id IS NOT NULL),
+                                    CASE
+                                        WHEN a.is_team_work AND s.team_id IS NOT NULL THEN s.team_id
+                                        ELSE s.submitted_by
+                                    END
+                       ORDER BY s.attempt_number DESC, s.submitted_at DESC, s.id DESC
+                   ) AS rn
+            FROM discipline_members teacher_dm
+            JOIN disciplines d
+              ON d.id = teacher_dm.discipline_id
+             AND d.status = 'published'
+            JOIN assignments a
+              ON a.discipline_id = d.id
+            JOIN submissions s
+              ON s.assignment_id = a.id
+            WHERE teacher_dm.user_id = %s
+              AND teacher_dm.role IN ('owner', 'teacher')
+              AND teacher_dm.status = 'active'
+        )
+        SELECT ls.submission_id,
+               ls.assignment_id,
+               ls.assignment_title,
+               ls.discipline_id,
+               ls.discipline_title,
+               u.id AS student_id,
+               u.first_name AS student_first_name,
+               u.last_name AS student_last_name,
+               ls.submitted_at,
+               ls.is_late,
+               ls.status
+        FROM ranked_submissions ls
+        JOIN discipline_members student_dm
+          ON student_dm.discipline_id = ls.discipline_id
+         AND student_dm.user_id = ls.submitted_by
+         AND student_dm.role = 'student'
+         AND student_dm.status = 'active'
+        JOIN users u
+          ON u.id = ls.submitted_by
+         AND u.is_active = TRUE
+        WHERE ls.rn = 1
+          AND {status_filter}
+          AND (
+              NOT EXISTS (
+                  SELECT 1
+                  FROM files fl
+                  WHERE fl.submission_id = ls.submission_id
+              )
+              OR EXISTS (
+                  SELECT 1
+                  FROM files fl
+                  WHERE fl.submission_id = ls.submission_id
+                    AND (
+                        COALESCE(fl.meta->>'storage', '') <> 's3'
+                        OR fl.meta->>'upload_status' = 'ready'
+                    )
+              )
+          )
+        ORDER BY ls.submitted_at DESC, ls.submission_id DESC
+        LIMIT %s;
+    """
+    async with conn.cursor(row_factory=dict_row) as cur:
+        await cur.execute(query, (teacher_id, limit))
+        return await cur.fetchall()
+
+
 async def get_latest_student_submission(
     conn: psycopg.AsyncConnection,
     assignment_id: UUID,

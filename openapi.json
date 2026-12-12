@@ -3472,6 +3472,101 @@
         }
       }
     },
+    "/api/submissions/recent": {
+      "get": {
+        "tags": [
+          "Сдачи и оценки"
+        ],
+        "summary": "Get Recent Submissions",
+        "description": "Лента последних сданных работ по всем опубликованным курсам преподавателя.",
+        "operationId": "get_recent_submissions_api_submissions_recent_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 50,
+              "minimum": 1,
+              "default": 10,
+              "title": "Limit"
+            }
+          },
+          {
+            "name": "only_ungraded",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": true,
+              "title": "Only Ungraded"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/RecentSubmissionItem"
+                  },
+                  "title": "Response Get Recent Submissions Api Submissions Recent Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Неверный формат запроса",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Требуется авторизация",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Запрошены данные другого пользователя",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Пользователь не найден",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/assignments/{assignment_id}/submissions": {
       "get": {
         "tags": [
@@ -8260,6 +8355,79 @@
         "type": "object",
         "title": "ProfileSettingsUpdate",
         "description": "Public self-service fields. Internal UserUpdate also supports password hashes."
+      },
+      "RecentSubmissionItem": {
+        "properties": {
+          "submission_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Submission Id"
+          },
+          "assignment_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Assignment Id"
+          },
+          "assignment_title": {
+            "type": "string",
+            "title": "Assignment Title"
+          },
+          "discipline_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Discipline Id"
+          },
+          "discipline_title": {
+            "type": "string",
+            "title": "Discipline Title"
+          },
+          "student_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Student Id"
+          },
+          "student_first_name": {
+            "type": "string",
+            "title": "Student First Name"
+          },
+          "student_last_name": {
+            "type": "string",
+            "title": "Student Last Name"
+          },
+          "submitted_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Submitted At"
+          },
+          "is_late": {
+            "type": "boolean",
+            "title": "Is Late"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "submitted",
+              "graded"
+            ],
+            "title": "Status"
+          }
+        },
+        "type": "object",
+        "required": [
+          "submission_id",
+          "assignment_id",
+          "assignment_title",
+          "discipline_id",
+          "discipline_title",
+          "student_id",
+          "student_first_name",
+          "student_last_name",
+          "submitted_at",
+          "is_late",
+          "status"
+        ],
+        "title": "RecentSubmissionItem",
+        "description": "Элемент ленты последних сданных работ по курсам преподавателя."
       },
       "ResetCodeResponse": {
         "properties": {

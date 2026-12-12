@@ -54,6 +54,7 @@ SPA-сборка frontend раздаётся от корня (`GET /` и кли�
 | POST | `/api/assignments/{assignment_id}/submit` | Upload Submission File | 201 SubmissionDataResponse |
 | POST | `/api/resubmit_work` | Resubmit Work | 200 SubmissionResponse |
 | GET | `/api/get_submissions` | Get Submissions | 200 SubmissionsResponse |
+| GET | `/api/submissions/recent` | Get Recent Submissions | 200 array<RecentSubmissionItem> |
 | GET | `/api/assignments/{assignment_id}/submissions` | Get Assignment Submissions | 200 array<AssignmentStudentSubmissionResponse> |
 | GET | `/api/get_submission_data` | Get Submission Data | 200 SubmissionDataResponse |
 | POST | `/api/grade_submission` | Grade Submission | 200 SubmissionResponse |

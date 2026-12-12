@@ -177,6 +177,22 @@ class AssignmentStudentSubmissionResponse(BaseModel):
     file: SubmissionFileSummary | None = None
 
 
+class RecentSubmissionItem(BaseModel):
+    """Элемент ленты последних сданных работ по курсам преподавателя."""
+
+    submission_id: UUID
+    assignment_id: UUID
+    assignment_title: str
+    discipline_id: UUID
+    discipline_title: str
+    student_id: UUID
+    student_first_name: str
+    student_last_name: str
+    submitted_at: datetime
+    is_late: bool
+    status: Literal["submitted", "graded"]
+
+
 class GradeResponse(BaseModel):
     assignment_id: UUID
     assignment_title: str

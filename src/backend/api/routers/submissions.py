@@ -35,6 +35,7 @@ from backend.schemas.api import (
     AssignmentStudentSubmissionResponse,
     GradeResponse,
     GradeSubmissionRequest,
+    RecentSubmissionItem,
     SubmissionDataResponse,
     SubmissionsResponse,
 )
@@ -393,6 +394,25 @@ async def get_submissions(
             raise HTTPException(403, "Студент не является участником курса")
     submissions = await methods.get_user_submissions(conn, target_id, assignment_id)
     return {"items": submissions}
+
+
+@router.get(
+    "/submissions/recent",
+    response_model=list[RecentSubmissionItem],
+)
+async def get_recent_submissions(
+    limit: int = Query(10, ge=1, le=50),
+    only_ungraded: bool = Query(True),
+    user: AuthUser = None,
+    conn: Connection = None,
+) -> list[dict[str, Any]]:
+    """Лента последних сданных работ по всем опубликованным курсам преподавателя."""
+    return await methods.get_teacher_recent_submissions(
+        conn,
+        user["id"],
+        limit=limit,
+        only_ungraded=only_ungraded,
+    )
 
 
 @router.get(

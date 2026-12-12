@@ -42,6 +42,7 @@ POST /api/submit_work — Submit Work
 POST /api/assignments/{assignment_id}/submit — Upload Submission File
 POST /api/resubmit_work — Resubmit Work
 GET /api/get_submissions — Get Submissions
+GET /api/submissions/recent — Get Recent Submissions
 GET /api/assignments/{assignment_id}/submissions — Get Assignment Submissions
 GET /api/get_submission_data — Get Submission Data
 POST /api/grade_submission — Grade Submission

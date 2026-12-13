@@ -5,9 +5,12 @@ transactions, orphan cleanup, post-COMMIT old-key deletion, and race protection.
 from __future__ import annotations
 
 import asyncio
+from decimal import Decimal
 import io
 import os
+from pathlib import Path
 import socket
+import subprocess
 import sys
 import unittest
 from datetime import datetime, timedelta, timezone
@@ -21,6 +24,9 @@ if sys.platform == "win32":
 import boto3
 from botocore.exceptions import ClientError
 import psycopg
+from psycopg import sql
+from psycopg.conninfo import conninfo_to_dict, make_conninfo
+from psycopg.rows import dict_row
 
 import test_api as fixtures
 from backend.api.main import MAX_MULTIPART_BODY_BYTES, MultipartSizeLimitMiddleware, app
@@ -647,11 +653,430 @@ class SubmissionsS3Replace215Tests(unittest.TestCase):
         )
         self.assert_error(r_graded, 409)
 
-        # Verify partial unique index uq_submissions_team_attempt exists in DB
-        idx = self.db.execute(
+        # Verify uq_submissions_user_attempt exists and uq_submissions_team_attempt was removed
+        user_idx = self.db.execute(
+            "SELECT indexname FROM pg_indexes WHERE tablename='submissions' AND indexname='uq_submissions_user_attempt'"
+        ).fetchone()
+        self.assertIsNotNone(user_idx)
+        team_idx = self.db.execute(
             "SELECT indexname FROM pg_indexes WHERE tablename='submissions' AND indexname='uq_submissions_team_attempt'"
         ).fetchone()
-        self.assertIsNotNone(idx)
+        self.assertIsNone(team_idx)
+
+    def test_delete_file_policy_for_submitted_and_graded_works(self):
+        _, _, assignment = self._setup_assignment()
+        aid = assignment["id"]
+
+        # 1. Submitted with PDF only (no answer_text) -> DELETE /api/delete_file returns 409 and keeps DB & S3
+        r1 = self.client.post(
+            f"/api/assignments/{aid}/submit",
+            files={"file": ("only.pdf", b"%PDF-1.4\nOnly file", "application/pdf")},
+            headers=self.student_headers,
+        )
+        self.assertEqual(r1.status_code, 201, r1.text)
+        sub_id = r1.json()["submission"]["id"]
+        fid1 = r1.json()["files"][0]["id"]
+        key1 = r1.json()["files"][0]["meta"]["s3_key"]
+
+        del_empty = self.client.delete(
+            "/api/delete_file",
+            params={"file_id": fid1},
+            headers=self.student_headers,
+        )
+        self.assert_error(del_empty, 409)
+        self.assertEqual(
+            del_empty.json()["detail"],
+            "Нельзя удалить единственный файл у отправленной работы без текстового ответа — воспользуйтесь заменой файла",
+        )
+        self.assertIsNotNone(
+            self.db.execute("SELECT id FROM files WHERE id = %s", (fid1,)).fetchone()
+        )
+        self.assertTrue(self._s3_exists(key1))
+
+        # Whitespace-only answer_text is also treated as empty -> still 409
+        self.db.execute(
+            "UPDATE submissions SET answer_text = '   \n\t  ' WHERE id = %s", (sub_id,)
+        )
+        del_ws = self.client.delete(
+            "/api/delete_file",
+            params={"file_id": fid1},
+            headers=self.student_headers,
+        )
+        self.assert_error(del_ws, 409)
+        self.assertTrue(self._s3_exists(key1))
+
+        # 2. If another ready file exists on the submission (legacy multi-file), deleting one is allowed,
+        # but deleting the last remaining file is blocked with 409.
+        extra_key = f"submissions/{sub_id}/{uuid4().hex}_extra.pdf"
+        self.s3_client.put_object(
+            Bucket=self.bucket,
+            Key=extra_key,
+            Body=b"%PDF-1.4\nExtra file",
+            ContentType="application/pdf",
+        )
+        extra_fid = self.db.execute(
+            """INSERT INTO files (uploader_id, submission_id, file_type, url, file_name, size_bytes, mime_type, meta)
+               VALUES (%s, %s, 'document', %s, 'extra.pdf', 18, 'application/pdf', %s::jsonb)
+               RETURNING id""",
+            (
+                self.student["id"],
+                sub_id,
+                f"s3://{self.bucket}/{extra_key}",
+                f'{{"storage":"s3","bucket":"{self.bucket}","key":"{extra_key}","upload_status":"ready"}}',
+            ),
+        ).fetchone()["id"]
+        del_first_of_two = self.client.delete(
+            "/api/delete_file",
+            params={"file_id": str(extra_fid)},
+            headers=self.student_headers,
+        )
+        self.assertEqual(del_first_of_two.status_code, 200, del_first_of_two.text)
+        self.assertFalse(self._s3_exists(extra_key))
+        self.assert_error(
+            self.client.delete(
+                "/api/delete_file",
+                params={"file_id": fid1},
+                headers=self.student_headers,
+            ),
+            409,
+        )
+
+        # 3. Submitted with non-empty answer_text + PDF -> DELETE /api/delete_file returns 200 OK
+        # and keeps submission in 'submitted' with answer_text intact.
+        _, _, assignment_text = self._setup_assignment()
+        r_text = self.client.post(
+            f"/api/assignments/{assignment_text['id']}/submit",
+            files={"file": ("with_text.pdf", b"%PDF-1.4\nWith text", "application/pdf")},
+            data={"answer_text": "Текстовое решение студента"},
+            headers=self.student_headers,
+        )
+        self.assertEqual(r_text.status_code, 201, r_text.text)
+        sub_text_id = r_text.json()["submission"]["id"]
+        fid_text = r_text.json()["files"][0]["id"]
+        key_text = r_text.json()["files"][0]["meta"]["s3_key"]
+
+        del_with_text = self.client.delete(
+            "/api/delete_file",
+            params={"file_id": fid_text},
+            headers=self.student_headers,
+        )
+        self.assertEqual(del_with_text.status_code, 200, del_with_text.text)
+        self.assertIsNone(
+            self.db.execute("SELECT id FROM files WHERE id = %s", (fid_text,)).fetchone()
+        )
+        self.assertFalse(self._s3_exists(key_text))
+        sub_after = self.db.execute(
+            "SELECT status, answer_text FROM submissions WHERE id = %s", (sub_text_id,)
+        ).fetchone()
+        self.assertEqual(sub_after["status"], "submitted")
+        self.assertEqual(sub_after["answer_text"], "Текстовое решение студента")
+
+        # 4. Draft submission with single file and no answer_text -> DELETE /api/delete_file returns 200 OK
+        _, _, assignment_draft = self._setup_assignment()
+        draft_sub_id = self.db.execute(
+            "INSERT INTO submissions (assignment_id, submitted_by, status) VALUES (%s, %s, 'draft') RETURNING id",
+            (assignment_draft["id"], self.student["id"]),
+        ).fetchone()["id"]
+        draft_fid = self.db.execute(
+            """INSERT INTO files (uploader_id, submission_id, file_type, url, file_name, size_bytes, mime_type)
+               VALUES (%s, %s, 'document', 'https://example.com/draft.pdf', 'draft.pdf', 100, 'application/pdf')
+               RETURNING id""",
+            (self.student["id"], draft_sub_id),
+        ).fetchone()["id"]
+        del_draft = self.client.delete(
+            "/api/delete_file",
+            params={"file_id": str(draft_fid)},
+            headers=self.student_headers,
+        )
+        self.assertEqual(del_draft.status_code, 200, del_draft.text)
+
+        # 5. in_review submission without answer_text -> DELETE /api/delete_file returns 409 Conflict
+        self.db.execute(
+            "UPDATE submissions SET status = 'in_review' WHERE id = %s",
+            (sub_id,),
+        )
+        del_in_review = self.client.delete(
+            "/api/delete_file",
+            params={"file_id": fid1},
+            headers=self.student_headers,
+        )
+        self.assert_error(del_in_review, 409)
+        self.assertTrue(self._s3_exists(key1))
+
+        # 6. Graded submission -> DELETE /api/delete_file still returns 409 Conflict
+        self.db.execute(
+            "UPDATE submissions SET status = 'graded', score = 90, answer_text = 'Оценено', graded_at = now() WHERE id = %s",
+            (sub_id,),
+        )
+        del_graded = self.client.delete(
+            "/api/delete_file",
+            params={"file_id": fid1},
+            headers=self.student_headers,
+        )
+        self.assert_error(del_graded, 409)
+        self.assertIsNotNone(
+            self.db.execute("SELECT id FROM files WHERE id = %s", (fid1,)).fetchone()
+        )
+        self.assertTrue(self._s3_exists(key1))
+
+    def test_migration_003_004_from_main_with_team_submissions_is_safe_and_idempotent(self):
+        base_url = os.environ["TEST_DATABASE_URL"]
+        tmp_db = f"pocket_lms_api_test_mig_{uuid4().hex[:10]}"
+        conn_params = conninfo_to_dict(base_url)
+        tmp_url = make_conninfo(**{**conn_params, "dbname": tmp_db})
+
+        with psycopg.connect(base_url, autocommit=True) as admin_conn:
+            admin_conn.execute(
+                sql.SQL("CREATE DATABASE {}").format(sql.Identifier(tmp_db))
+            )
+
+        def cleanup_tmp_db():
+            with psycopg.connect(base_url, autocommit=True) as admin_conn:
+                admin_conn.execute(
+                    "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = %s AND pid <> pg_backend_pid()",
+                    (tmp_db,),
+                )
+                admin_conn.execute(
+                    sql.SQL("DROP DATABASE IF EXISTS {}").format(sql.Identifier(tmp_db))
+                )
+
+        self.addCleanup(cleanup_tmp_db)
+
+        main_schema_sql = """
+            CREATE EXTENSION IF NOT EXISTS pgcrypto;
+            CREATE TABLE users (
+                id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+                email VARCHAR(255) UNIQUE NOT NULL,
+                password_hash VARCHAR(255) NULL,
+                yandex_id VARCHAR(255) UNIQUE NULL,
+                first_name VARCHAR(100) NOT NULL,
+                last_name VARCHAR(100) NOT NULL,
+                middle_name VARCHAR(100) NULL,
+                avatar_id UUID NULL,
+                is_admin BOOLEAN NOT NULL DEFAULT FALSE,
+                is_active BOOLEAN NOT NULL DEFAULT TRUE,
+                created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+                updated_at TIMESTAMPTZ NULL
+            );
+            CREATE TABLE modules (
+                id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+                title VARCHAR(255) NOT NULL,
+                description TEXT NULL,
+                curator_id UUID NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
+                created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+                updated_at TIMESTAMPTZ NULL
+            );
+            CREATE TABLE disciplines (
+                id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+                module_id UUID NULL REFERENCES modules(id) ON DELETE SET NULL,
+                author_id UUID NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
+                title VARCHAR(255) NOT NULL,
+                discipline_type VARCHAR(32) NOT NULL DEFAULT 'module',
+                status VARCHAR(32) NOT NULL DEFAULT 'draft',
+                description TEXT NULL,
+                invite_code VARCHAR(32) UNIQUE NOT NULL,
+                cover_file_id UUID NULL,
+                ends_at DATE NULL,
+                created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+                updated_at TIMESTAMPTZ NULL
+            );
+            CREATE TABLE teams (
+                id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+                discipline_id UUID NOT NULL REFERENCES disciplines(id) ON DELETE CASCADE,
+                name VARCHAR(100) NOT NULL,
+                description TEXT NULL,
+                created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+            );
+            CREATE TABLE discipline_members (
+                id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+                discipline_id UUID NOT NULL REFERENCES disciplines(id) ON DELETE CASCADE,
+                user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                role VARCHAR(32) NOT NULL DEFAULT 'student',
+                status VARCHAR(32) NOT NULL DEFAULT 'active',
+                team_id UUID NULL REFERENCES teams(id) ON DELETE SET NULL,
+                enrolled_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+                CONSTRAINT uq_discipline_user UNIQUE (discipline_id, user_id)
+            );
+            CREATE TABLE lessons (
+                id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+                discipline_id UUID NOT NULL REFERENCES disciplines(id) ON DELETE CASCADE,
+                title VARCHAR(255) NOT NULL,
+                order_index INTEGER NOT NULL DEFAULT 0,
+                content_markdown TEXT NULL,
+                is_published BOOLEAN NOT NULL DEFAULT TRUE,
+                created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+                updated_at TIMESTAMPTZ NULL,
+                created_by UUID REFERENCES users(id) ON DELETE RESTRICT
+            );
+            CREATE TABLE assignments (
+                id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+                lesson_id UUID NOT NULL REFERENCES lessons(id) ON DELETE CASCADE,
+                title VARCHAR(255) NOT NULL,
+                description_markdown TEXT NOT NULL,
+                target_type VARCHAR(32) NOT NULL DEFAULT 'all',
+                is_team_work BOOLEAN NOT NULL DEFAULT FALSE,
+                max_score INTEGER NOT NULL DEFAULT 100 CHECK (max_score > 0),
+                due_date TIMESTAMPTZ NULL,
+                template_file_id UUID NULL,
+                is_published BOOLEAN NOT NULL DEFAULT TRUE,
+                created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+                updated_at TIMESTAMPTZ NULL,
+                created_by UUID REFERENCES users(id) ON DELETE RESTRICT
+            );
+            CREATE TABLE assignment_targets (
+                id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+                assignment_id UUID NOT NULL REFERENCES assignments(id) ON DELETE CASCADE,
+                member_id UUID NOT NULL REFERENCES discipline_members(id) ON DELETE CASCADE,
+                assigned_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+                CONSTRAINT uq_assignment_member UNIQUE (assignment_id, member_id)
+            );
+            CREATE TABLE submissions (
+                id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+                assignment_id UUID NOT NULL REFERENCES assignments(id) ON DELETE CASCADE,
+                team_id UUID NULL REFERENCES teams(id) ON DELETE SET NULL,
+                submitted_by UUID NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
+                status VARCHAR(32) NOT NULL DEFAULT 'submitted',
+                attempt_number INTEGER NOT NULL DEFAULT 1,
+                answer_text TEXT NULL,
+                submitted_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+                is_late BOOLEAN NOT NULL DEFAULT FALSE,
+                updated_at TIMESTAMPTZ NULL,
+                score NUMERIC(5, 2) NULL,
+                feedback TEXT NULL,
+                grader_id UUID NULL REFERENCES users(id) ON DELETE SET NULL,
+                graded_at TIMESTAMPTZ NULL
+            );
+            CREATE INDEX idx_submissions_team ON submissions (assignment_id, team_id, attempt_number);
+            CREATE INDEX idx_submissions_user ON submissions (assignment_id, submitted_by, attempt_number);
+            CREATE TABLE files (
+                id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+                uploader_id UUID NULL REFERENCES users(id) ON DELETE SET NULL,
+                lesson_id UUID NULL REFERENCES lessons(id) ON DELETE CASCADE,
+                submission_id UUID NULL REFERENCES submissions(id) ON DELETE CASCADE,
+                file_type VARCHAR(32) NOT NULL,
+                url VARCHAR(1024) NOT NULL,
+                file_name VARCHAR(255) NULL,
+                size_bytes BIGINT NULL,
+                mime_type VARCHAR(128) NULL,
+                meta JSONB NULL,
+                created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+            );
+            CREATE UNIQUE INDEX uq_users_email_lower ON users (lower(email));
+        """
+
+        with psycopg.connect(tmp_url, autocommit=True, row_factory=dict_row) as mig_conn:
+            mig_conn.execute(main_schema_sql)
+            teacher_id = mig_conn.execute(
+                "INSERT INTO users (email, first_name, last_name) VALUES ('t@mail.ru', 'Т', 'П') RETURNING id"
+            ).fetchone()["id"]
+            s1_id = mig_conn.execute(
+                "INSERT INTO users (email, first_name, last_name) VALUES ('s1@mail.ru', 'С1', 'А') RETURNING id"
+            ).fetchone()["id"]
+            s2_id = mig_conn.execute(
+                "INSERT INTO users (email, first_name, last_name) VALUES ('s2@mail.ru', 'С2', 'Б') RETURNING id"
+            ).fetchone()["id"]
+            disc_id = mig_conn.execute(
+                "INSERT INTO disciplines (author_id, title, status, invite_code) VALUES (%s, 'Курс', 'published', 'INV12345') RETURNING id",
+                (teacher_id,),
+            ).fetchone()["id"]
+            team_id = mig_conn.execute(
+                "INSERT INTO teams (discipline_id, name) VALUES (%s, 'Команда 1') RETURNING id",
+                (disc_id,),
+            ).fetchone()["id"]
+            mig_conn.execute(
+                "INSERT INTO discipline_members (discipline_id, user_id, role, status) VALUES (%s, %s, 'owner', 'active')",
+                (disc_id, teacher_id),
+            )
+            mig_conn.execute(
+                "INSERT INTO discipline_members (discipline_id, user_id, role, status, team_id) VALUES (%s, %s, 'student', 'active', %s), (%s, %s, 'student', 'active', %s)",
+                (disc_id, s1_id, team_id, disc_id, s2_id, team_id),
+            )
+            lesson_id = mig_conn.execute(
+                "INSERT INTO lessons (discipline_id, title, created_by) VALUES (%s, 'Урок', %s) RETURNING id",
+                (disc_id, teacher_id),
+            ).fetchone()["id"]
+            aid = mig_conn.execute(
+                "INSERT INTO assignments (lesson_id, title, description_markdown, is_team_work, created_by) VALUES (%s, 'Командная ЛР', 'ТЗ', TRUE, %s) RETURNING id",
+                (lesson_id, teacher_id),
+            ).fetchone()["id"]
+
+            # Two teammates in the same team both have attempt_number=1 on the same (assignment_id, team_id)
+            sub1 = mig_conn.execute(
+                """INSERT INTO submissions (assignment_id, team_id, submitted_by, status, attempt_number, answer_text)
+                   VALUES (%s, %s, %s, 'submitted', 1, 'Версия 1') RETURNING id""",
+                (aid, team_id, s1_id),
+            ).fetchone()["id"]
+            sub2 = mig_conn.execute(
+                """INSERT INTO submissions (assignment_id, team_id, submitted_by, status, attempt_number, answer_text, score, feedback, grader_id, graded_at)
+                   VALUES (%s, %s, %s, 'graded', 1, 'Версия 2', 88.50, 'Зачтено', %s, now()) RETURNING id""",
+                (aid, team_id, s2_id, teacher_id),
+            ).fetchone()["id"]
+            mig_conn.execute(
+                """INSERT INTO files (uploader_id, submission_id, file_type, url, file_name, size_bytes, mime_type)
+                   VALUES (%s, %s, 'document', 'https://example.com/1.pdf', '1.pdf', 100, 'application/pdf'),
+                          (%s, %s, 'document', 'https://example.com/2.pdf', '2.pdf', 200, 'application/pdf')""",
+                (s1_id, sub1, s2_id, sub2),
+            )
+
+        root = Path(__file__).resolve().parents[1]
+        mig_env = {**os.environ, "DATABASE_URL": tmp_url, "PYTHONUTF8": "1"}
+        run1 = subprocess.run(
+            [sys.executable, str(root / "scripts" / "migrate.py")],
+            env=mig_env,
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        self.assertIn("Applied: 003_assignments_discipline.sql", run1.stdout)
+        self.assertIn("Applied: 004_submissions_unique_attempt.sql", run1.stdout)
+
+        # Second run must be completely idempotent
+        run2 = subprocess.run(
+            [sys.executable, str(root / "scripts" / "migrate.py")],
+            env=mig_env,
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        self.assertEqual(run2.stdout.strip(), "")
+
+        with psycopg.connect(tmp_url, autocommit=True, row_factory=dict_row) as mig_conn:
+            subs = mig_conn.execute(
+                "SELECT id, submitted_by, status, score, feedback FROM submissions WHERE assignment_id = %s ORDER BY submitted_by",
+                (aid,),
+            ).fetchall()
+            self.assertEqual(len(subs), 2)
+            by_id = {r["id"]: r for r in subs}
+            self.assertEqual(by_id[sub1]["status"], "submitted")
+            self.assertEqual(by_id[sub2]["status"], "graded")
+            self.assertEqual(by_id[sub2]["score"], Decimal("88.50"))
+            self.assertEqual(by_id[sub2]["feedback"], "Зачтено")
+
+            files = mig_conn.execute(
+                "SELECT id FROM files WHERE submission_id = ANY(%s)", ([sub1, sub2],)
+            ).fetchall()
+            self.assertEqual(len(files), 2)
+
+            assigned = mig_conn.execute(
+                "SELECT discipline_id FROM assignments WHERE id = %s", (aid,)
+            ).fetchone()
+            self.assertEqual(assigned["discipline_id"], disc_id)
+
+            indexes = {
+                r["indexname"]
+                for r in mig_conn.execute(
+                    "SELECT indexname FROM pg_indexes WHERE tablename = 'submissions'"
+                ).fetchall()
+            }
+            self.assertIn("uq_submissions_user_attempt", indexes)
+            self.assertNotIn("uq_submissions_team_attempt", indexes)
+
+            # uq_submissions_user_attempt still protects against duplicate (assignment_id, submitted_by, attempt_number)
+            with self.assertRaises(psycopg.errors.UniqueViolation):
+                mig_conn.execute(
+                    "INSERT INTO submissions (assignment_id, submitted_by, attempt_number) VALUES (%s, %s, 1)",
+                    (aid, s1_id),
+                )
 
 
 if __name__ == "__main__":

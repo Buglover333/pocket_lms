@@ -119,7 +119,18 @@ async def delete_file(
                     raise HTTPException(
                         409, "Работа уже оценена, удаление файла невозможно"
                     )
-            await methods.delete_file(conn, file_id)
+                if locked["status"] in ("submitted", "in_review") and not (
+                    locked.get("answer_text") or ""
+                ).strip():
+                    remaining = await methods.count_remaining_submission_files(
+                        conn, record["submission_id"], file_id
+                    )
+                    if remaining == 0:
+                        raise HTTPException(
+                            409,
+                            "Нельзя удалить единственный файл у отправленной работы без текстового ответа — воспользуйтесь заменой файла",
+                        )
+            deleted = await methods.delete_file(conn, file_id)
             await methods.commit_transaction(conn)
         except Exception:
             await methods.rollback_transaction(conn)
@@ -127,7 +138,7 @@ async def delete_file(
 
         meta = record.get("meta") or {}
         s3_key = meta.get("key") or meta.get("s3_key")
-        if meta.get("storage") == "s3" and meta.get("bucket") and s3_key:
+        if deleted and meta.get("storage") == "s3" and meta.get("bucket") and s3_key:
             s3_target = (meta["bucket"], s3_key)
 
     if s3_target is not None:

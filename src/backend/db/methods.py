@@ -1479,6 +1479,28 @@ async def count_submission_files(
         return int(row["n"]) if row else 0
 
 
+async def count_remaining_submission_files(
+    conn: psycopg.AsyncConnection,
+    submission_id: UUID,
+    exclude_file_id: UUID,
+) -> int:
+    """Количество готовых или внешних файлов сдачи, остающихся после удаления exclude_file_id."""
+    query = """
+        SELECT count(*) AS n
+        FROM files
+        WHERE submission_id = %s
+          AND id <> %s
+          AND (
+              COALESCE(meta->>'storage', '') <> 's3'
+              OR meta->>'upload_status' = 'ready'
+          );
+    """
+    async with conn.cursor(row_factory=dict_row) as cur:
+        await cur.execute(query, (submission_id, exclude_file_id))
+        row = await cur.fetchone()
+        return int(row["n"]) if row else 0
+
+
 async def commit_transaction(conn: psycopg.AsyncConnection) -> None:
     await conn.commit()
 

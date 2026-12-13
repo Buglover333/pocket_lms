@@ -1,4 +1,4 @@
-import { useState, type ComponentProps, type ReactNode } from 'react';
+import { useState, type ComponentProps } from 'react';
 import { Eye, EyeOff } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -8,11 +8,10 @@ interface AuthFieldProps extends ComponentProps<'input'> {
   label: string;
   error?: string;
   hint?: string;
-  action?: ReactNode;
 }
 
 export function AuthField({
-  id, label, error, hint, action, type = 'text', ...input
+  id, label, error, hint, type = 'text', ...input
 }: AuthFieldProps) {
   const [visible, setVisible] = useState(false);
   const isPassword = type === 'password';
@@ -20,10 +19,7 @@ export function AuthField({
 
   return (
     <div className="min-w-0 space-y-2">
-      <div className="flex flex-wrap items-center justify-between gap-1 text-sm">
-        <label htmlFor={id} className="font-medium">{label}</label>
-        {action}
-      </div>
+      <label htmlFor={id} className="block text-sm font-medium">{label}</label>
       <div className="relative">
         <Input
           {...input}
@@ -48,13 +44,10 @@ export function AuthField({
         )}
       </div>
       {(error || hint) && (
-        <p
-          id={id + '-message'}
-          aria-live="polite"
-          className={error ? 'text-xs text-destructive' : 'text-xs text-muted-foreground'}
-        >
-          {error || hint}
-        </p>
+        <div id={id + '-message'} className="space-y-1 text-xs" aria-live="polite">
+          {hint && <p className="text-muted-foreground">{hint}</p>}
+          {error && <p className="text-destructive">{error}</p>}
+        </div>
       )}
     </div>
   );

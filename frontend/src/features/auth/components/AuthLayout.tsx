@@ -7,10 +7,11 @@ import { ROUTES } from '@/shared/config/routes';
 interface AuthLayoutProps {
   mode: 'login' | 'register';
   error?: string;
+  notice?: string;
   children: ReactNode;
 }
 
-export function AuthLayout({ mode, error, children }: AuthLayoutProps) {
+export function AuthLayout({ mode, error, notice, children }: AuthLayoutProps) {
   const { state } = useLocation();
   const isLogin = mode === 'login';
   const title = isLogin ? 'Вход в Pocket LMS' : 'Регистрация';
@@ -34,13 +35,27 @@ export function AuthLayout({ mode, error, children }: AuthLayoutProps) {
         </div>
       </header>
       <main className="flex flex-1 items-center justify-center px-4 py-8">
-        <section className="w-full max-w-md space-y-6 rounded-xl border bg-card p-5 shadow-sm sm:p-8">
-          <h1 className="text-2xl font-semibold tracking-tight">{title}</h1>
-          {error && (
-            <Alert variant="destructive">
-              <AlertDescription>{error}</AlertDescription>
-            </Alert>
-          )}
+        <section className="w-full max-w-md space-y-3 rounded-xl border bg-card p-5 shadow-sm sm:p-8">
+          <div className="space-y-2">
+            <h1 className="text-2xl font-semibold tracking-tight">{title}</h1>
+            <div className="flex min-h-20 items-center sm:min-h-16">
+              {error || notice ? (
+                <Alert
+                  role={error ? 'alert' : 'status'}
+                  variant={error ? 'destructive' : 'default'}
+                  className="px-3 py-2 wrap-anywhere"
+                >
+                  <AlertDescription>{error || notice}</AlertDescription>
+                </Alert>
+              ) : (
+                <p className="text-sm text-muted-foreground">
+                  {isLogin
+                    ? 'Введите email и пароль, чтобы перейти к курсам.'
+                    : 'Укажите имя и фамилию, по которым вас узнают на курсе.'}
+                </p>
+              )}
+            </div>
+          </div>
           {children}
           <p className="border-t pt-5 text-center text-sm text-muted-foreground">
             {isLogin ? 'Нет аккаунта?' : 'Уже есть аккаунт?'}{' '}

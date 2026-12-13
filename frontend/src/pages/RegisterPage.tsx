@@ -1,12 +1,13 @@
 import { zodResolver } from '@hookform/resolvers/zod';
+import axios from 'axios';
 import { useForm } from 'react-hook-form';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
 import { registerRequest } from '@/features/auth/api';
 import { AuthField } from '@/features/auth/components/AuthField';
 import { AuthLayout } from '@/features/auth/components/AuthLayout';
+import { mapAuthError } from '@/features/auth/mapAuthError';
 import { registerSchema } from '@/features/auth/schemas';
-import { getApiErrorMessage } from '@/shared/api/http';
 import type { RegisterPayload } from '@/shared/api/types';
 import { ROUTES } from '@/shared/config/routes';
 
@@ -29,8 +30,15 @@ export function RegisterPage() {
         state: { registeredEmail: account.email, from: state?.from },
       });
     } catch (error) {
+      if (axios.isAxiosError(error) && error.response?.status === 409) {
+        setError('email', {
+          type: 'server',
+          message: mapAuthError(error, 'Эта почта уже зарегистрирована.'),
+        });
+        return;
+      }
       setError('root.server', {
-        message: getApiErrorMessage(error, 'Не удалось создать аккаунт. Попробуйте ещё раз.'),
+        message: mapAuthError(error, 'Не удалось создать аккаунт. Попробуйте ещё раз.'),
       });
     }
   };

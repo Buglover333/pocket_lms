@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { Navigate, Outlet } from 'react-router-dom';
+import { Navigate, Outlet, useLocation, type Location } from 'react-router-dom';
 import { useAuth } from '@/features/auth/AuthContext';
 import { ROUTES } from '@/shared/config/routes';
 
@@ -8,6 +8,7 @@ interface PublicOnlyRouteProps {
 }
 
 export function PublicOnlyRoute({ children }: PublicOnlyRouteProps) {
+  const { state } = useLocation();
   const { status } = useAuth();
 
   if (status === 'loading') {
@@ -23,7 +24,11 @@ export function PublicOnlyRoute({ children }: PublicOnlyRouteProps) {
   }
 
   if (status === 'authenticated') {
-    return <Navigate to={ROUTES.DASHBOARD} replace />;
+    const from: Location | undefined = state?.from;
+    const target = from?.pathname?.startsWith('/') && !from.pathname.startsWith('//')
+      ? { pathname: from.pathname, search: from.search, hash: from.hash }
+      : ROUTES.DASHBOARD;
+    return <Navigate to={target} replace />;
   }
 
   return children ? <>{children}</> : <Outlet />;

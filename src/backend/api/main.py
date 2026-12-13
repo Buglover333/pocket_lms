@@ -14,6 +14,7 @@ from backend.api.routers import (
     courses,
     files,
     frontend,
+    health,
     lessons,
     modules,
     submissions,
@@ -133,6 +134,7 @@ for router in (
     submissions.router,
     teams.router,
     files.router,
+    health.router,
 ):
     api_router.include_router(router)
 app.include_router(api_router)

@@ -40,6 +40,10 @@ class ErrorResponse(BaseModel):
     detail: str
 
 
+class HealthResponse(BaseModel):
+    status: Literal["ok"]
+
+
 class AlreadyMemberErrorResponse(ErrorResponse):
     discipline_id: UUID | None = None
 

@@ -72,5 +72,6 @@ SPA-сборка frontend раздаётся от корня (`GET /` и кли�
 | POST | `/api/complete_file_upload` | Complete File Upload | 200 FileResponse |
 | GET | `/api/get_file_download` | Get File Download | 200 FileDownloadResponse |
 | GET | `/api/files/{file_id}/download` | Download File | 200 text/html |
+| GET | `/api/health` | Проверка состояния сервиса | 200 HealthResponse |
 | GET | `/` | Spa Root | 200 text/html |
 | GET | `/{full_path}` | Spa Fallback | 200 text/html |

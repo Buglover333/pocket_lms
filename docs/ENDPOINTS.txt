@@ -60,6 +60,7 @@ POST /api/create_file_upload — Create File Upload
 POST /api/complete_file_upload — Complete File Upload
 GET /api/get_file_download — Get File Download
 GET /api/files/{file_id}/download — Download File
+GET /api/health — Проверка состояния сервиса
 GET / — Spa Root
 GET /{full_path} — Spa Fallback
 

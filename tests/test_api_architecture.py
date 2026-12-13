@@ -15,6 +15,7 @@ from backend.api.routers import (
     courses,
     files,
     frontend,
+    health,
     lessons,
     modules,
     submissions,
@@ -51,6 +52,7 @@ class APIArchitectureTests(unittest.TestCase):
             submissions,
             teams,
             files,
+            health,
             frontend,
         )
         for module in routers:

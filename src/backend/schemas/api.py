@@ -139,6 +139,18 @@ class CourseAssignmentItem(AssignmentResponse):
     score: int | float | None = None
 
 
+class DeadlineItem(BaseModel):
+    """Элемент общего списка ближайших дедлайнов пользователя по всем курсам."""
+
+    assignment_id: UUID
+    title: str
+    due_date: datetime
+    discipline_id: UUID
+    discipline_title: str
+    course_role: MemberRole
+    submission_status: StudentSubmissionStatus | None = None
+
+
 class SubmissionFileSummary(BaseModel):
     file_id: UUID
     file_name: str | None = None
@@ -163,6 +175,22 @@ class AssignmentStudentSubmissionResponse(BaseModel):
     feedback: str | None = None
     graded_at: datetime | None = None
     file: SubmissionFileSummary | None = None
+
+
+class RecentSubmissionItem(BaseModel):
+    """Элемент ленты последних сданных работ по курсам преподавателя."""
+
+    submission_id: UUID
+    assignment_id: UUID
+    assignment_title: str
+    discipline_id: UUID
+    discipline_title: str
+    student_id: UUID
+    student_first_name: str
+    student_last_name: str
+    submitted_at: datetime
+    is_late: bool
+    status: Literal["submitted", "graded"]
 
 
 class GradeResponse(BaseModel):

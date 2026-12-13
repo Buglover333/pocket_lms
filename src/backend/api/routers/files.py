@@ -34,7 +34,7 @@ router = APIRouter(tags=["Файлы"], responses=PROTECTED_ERRORS)
 CurrentUser = Annotated[dict[str, Any], Depends(get_current_user)]
 
 SINGLE_FILE_CONFLICT_DETAIL = (
-    "К сдаче можно прикрепить только 1 файл; для замены используйте /api/resubmit_work"
+    "К сдаче можно прикрепить только 1 файл; для замены используйте /api/assignments/{assignment_id}/submit или /api/resubmit_work"
 )
 
 
@@ -46,18 +46,18 @@ async def attachment_write_access(conn, user, lesson_id, submission_id):
         if not staff:
             raise HTTPException(403, "Только преподаватель может прикреплять материал")
     if submission_id:
-        submission, _, _ = await submission_access(conn, user, submission_id)
+        await submission_access(conn, user, submission_id)
         locked = await methods.lock_submission_for_update(conn, submission_id)
         if locked is None:
             raise HTTPException(404, "Сдача не найдена")
-        if locked["submitted_by"] != user["id"] or locked["status"] not in (
-            "draft",
-            "returned",
-        ):
-            if not user.get("is_admin"):
+        if not user.get("is_admin"):
+            if locked["submitted_by"] != user["id"]:
                 raise HTTPException(
-                    403,
-                    "Файлы можно прикреплять к своему черновику или возвращённой работе",
+                    403, "Файлы можно прикреплять только к своей работе"
+                )
+            if locked["status"] == "graded" or locked.get("score") is not None:
+                raise HTTPException(
+                    409, "Работа уже оценена, замена файла невозможна"
                 )
         if await methods.count_submission_files(conn, submission_id) > 0:
             raise HTTPException(409, SINGLE_FILE_CONFLICT_DETAIL)
@@ -119,7 +119,18 @@ async def delete_file(
                     raise HTTPException(
                         409, "Работа уже оценена, удаление файла невозможно"
                     )
-            await methods.delete_file(conn, file_id)
+                if locked["status"] in ("submitted", "in_review") and not (
+                    locked.get("answer_text") or ""
+                ).strip():
+                    remaining = await methods.count_remaining_submission_files(
+                        conn, record["submission_id"], file_id
+                    )
+                    if remaining == 0:
+                        raise HTTPException(
+                            409,
+                            "Нельзя удалить единственный файл у отправленной работы без текстового ответа — воспользуйтесь заменой файла",
+                        )
+            deleted = await methods.delete_file(conn, file_id)
             await methods.commit_transaction(conn)
         except Exception:
             await methods.rollback_transaction(conn)
@@ -127,7 +138,7 @@ async def delete_file(
 
         meta = record.get("meta") or {}
         s3_key = meta.get("key") or meta.get("s3_key")
-        if meta.get("storage") == "s3" and meta.get("bucket") and s3_key:
+        if deleted and meta.get("storage") == "s3" and meta.get("bucket") and s3_key:
             s3_target = (meta["bucket"], s3_key)
 
     if s3_target is not None:

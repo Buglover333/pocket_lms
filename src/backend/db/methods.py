@@ -1,4 +1,5 @@
 import json
+from datetime import datetime, timezone
 from typing import Any
 from uuid import UUID
 
@@ -827,6 +828,104 @@ async def get_discipline_deadlines(
         return await cur.fetchall()
 
 
+async def get_user_upcoming_deadlines(
+    conn: psycopg.AsyncConnection,
+    user_id: UUID,
+    *,
+    limit: int = 10,
+    days: int | None = None,
+    only_unsubmitted: bool = True,
+    role: str = "all",
+) -> list[dict]:
+    """Ближайшие дедлайны пользователя по всем активным опубликованным курсам одним SQL-запросом."""
+    conditions = [
+        "dm.user_id = %s",
+        "dm.status = 'active'",
+        "d.status = 'published'",
+        "a.is_published = TRUE",
+        "a.due_date IS NOT NULL",
+        "a.due_date >= now()",
+    ]
+    params: list[Any] = [user_id]
+
+    if days is not None:
+        conditions.append("a.due_date <= now() + make_interval(days => %s)")
+        params.append(days)
+
+    if role == "student":
+        conditions.append("dm.role = 'student'")
+    elif role == "teacher":
+        conditions.append("dm.role IN ('owner', 'teacher')")
+
+    conditions.append(
+        """(
+            dm.role IN ('owner', 'teacher')
+            OR (
+                (l.id IS NULL OR l.is_published = TRUE)
+                AND (
+                    a.target_type = 'all'
+                    OR EXISTS (
+                        SELECT 1 FROM assignment_targets atg
+                        WHERE atg.assignment_id = a.id
+                          AND atg.member_id = dm.id
+                    )
+                )
+            )
+        )"""
+    )
+
+    if only_unsubmitted:
+        conditions.append(
+            "(dm.role IN ('owner', 'teacher') OR s.status IS NULL OR s.status IN ('draft', 'returned'))"
+        )
+
+    where_sql = "\n          AND ".join(conditions)
+    params.append(limit)
+
+    query = f"""
+        SELECT a.id AS assignment_id,
+               a.title,
+               a.due_date,
+               d.id AS discipline_id,
+               d.title AS discipline_title,
+               dm.role AS course_role,
+               CASE
+                   WHEN dm.role = 'student' THEN COALESCE(s.status, 'not_submitted')
+                   ELSE NULL
+               END AS submission_status
+        FROM discipline_members dm
+        JOIN disciplines d ON d.id = dm.discipline_id
+        JOIN assignments a ON a.discipline_id = d.id
+        LEFT JOIN lessons l ON l.id = a.lesson_id
+        LEFT JOIN LATERAL (
+            SELECT sub.status
+            FROM submissions sub
+            WHERE dm.role = 'student'
+              AND sub.assignment_id = a.id
+              AND (
+                  sub.submitted_by = dm.user_id
+                  OR (
+                      a.is_team_work = TRUE
+                      AND dm.team_id IS NOT NULL
+                      AND sub.team_id = dm.team_id
+                      AND EXISTS (
+                          SELECT 1 FROM teams t
+                          WHERE t.id = dm.team_id AND t.discipline_id = d.id
+                      )
+                  )
+              )
+            ORDER BY sub.attempt_number DESC, sub.submitted_at DESC, sub.id DESC
+            LIMIT 1
+        ) s ON TRUE
+        WHERE {where_sql}
+        ORDER BY a.due_date ASC, a.id ASC
+        LIMIT %s;
+    """
+    async with conn.cursor(row_factory=dict_row) as cur:
+        await cur.execute(query, params)
+        return await cur.fetchall()
+
+
 async def update_assignment(
     conn: psycopg.AsyncConnection, assignment_id: UUID, data: AssignmentUpdateRequest
 ) -> dict | None:
@@ -979,8 +1078,40 @@ async def resolve_course_member_ids(
 # ==============================================================================
 
 
+class SubmissionGradedError(Exception):
+    """Raised when attempting to modify a submission that is already graded."""
+
+
+class SubmissionAlreadyExistsError(Exception):
+    """Raised when attempting to create a duplicate active submission instead of replacing."""
+
+
+class SubmissionFileAccessError(Exception):
+    """Raised when attached file_ids are not owned/ready for a submission."""
+
+
+def _extract_s3_object(meta: Any) -> tuple[str, str] | None:
+    if not isinstance(meta, dict):
+        return None
+    if meta.get("storage") != "s3":
+        return None
+    bucket = meta.get("bucket")
+    key = meta.get("key") or meta.get("s3_key")
+    if bucket and key:
+        return str(bucket), str(key)
+    return None
+
+
+async def release_read_transaction(conn: psycopg.AsyncConnection) -> None:
+    """Close any implicit read transaction before slow network I/O (e.g. S3 uploads)."""
+    await conn.rollback()
+
+
 async def create_submission(
-    conn: psycopg.AsyncConnection, data: SubmissionCreateRequest
+    conn: psycopg.AsyncConnection,
+    data: SubmissionCreateRequest,
+    *,
+    is_late: bool = False,
 ) -> dict:
     """Сдать работу (создать новую попытку сдачи)."""
     # Рассчитываем номер попытки attempt_number
@@ -994,8 +1125,10 @@ async def create_submission(
         next_attempt = (await cur.fetchone())["next_attempt"]
 
         insert_query = """
-            INSERT INTO submissions (assignment_id, team_id, submitted_by, status, attempt_number, answer_text)
-            VALUES (%s, %s, %s, %s, %s, %s)
+            INSERT INTO submissions (
+                assignment_id, team_id, submitted_by, status, attempt_number, answer_text, is_late
+            )
+            VALUES (%s, %s, %s, %s, %s, %s, %s)
             RETURNING *;
         """
         values = (
@@ -1005,9 +1138,314 @@ async def create_submission(
             data.status,
             next_attempt,
             data.answer_text,
+            is_late,
         )
         await cur.execute(insert_query, values)
         return await cur.fetchone()
+
+
+async def has_graded_submission(
+    conn: psycopg.AsyncConnection,
+    assignment_id: UUID,
+    user_id: UUID,
+    *,
+    is_team_work: bool = False,
+    team_id: UUID | None = None,
+) -> bool:
+    """Check if ANY attempt for this assignment & student/team is already graded."""
+    query = """
+        SELECT 1
+        FROM submissions s
+        WHERE s.assignment_id = %s
+          AND (
+              s.submitted_by = %s
+              OR (%s = TRUE AND %s::uuid IS NOT NULL AND s.team_id = %s::uuid)
+          )
+          AND (s.status = 'graded' OR s.score IS NOT NULL)
+        LIMIT 1;
+    """
+    async with conn.cursor(row_factory=dict_row) as cur:
+        await cur.execute(
+            query, (assignment_id, user_id, is_team_work, team_id, team_id)
+        )
+        return (await cur.fetchone()) is not None
+
+
+async def submit_work_atomic(
+    conn: psycopg.AsyncConnection,
+    *,
+    discipline_id: UUID,
+    data: SubmissionCreateRequest,
+    user_id: UUID,
+    is_admin: bool,
+    is_team_work: bool,
+    due_date: datetime | None,
+) -> dict:
+    """Atomically serialize submission creation under FOR UPDATE, enforcing graded & single-attempt rules."""
+    now_utc = datetime.now(timezone.utc)
+    is_late = bool(due_date is not None and now_utc > due_date)
+
+    try:
+        async with conn.cursor(row_factory=dict_row) as cur:
+            # Serialize concurrent submit_work calls for the same student (and team).
+            await cur.execute(
+                "SELECT id FROM discipline_members WHERE discipline_id = %s AND user_id = %s FOR UPDATE;",
+                (discipline_id, data.submitted_by),
+            )
+            if is_team_work and data.team_id is not None:
+                await cur.execute(
+                    "SELECT id FROM teams WHERE id = %s FOR UPDATE;",
+                    (data.team_id,),
+                )
+
+            await cur.execute(
+                """
+                SELECT id, status, score
+                FROM submissions
+                WHERE assignment_id = %s
+                  AND (
+                      submitted_by = %s
+                      OR (%s = TRUE AND %s::uuid IS NOT NULL AND team_id = %s::uuid)
+                  )
+                FOR UPDATE;
+                """,
+                (
+                    data.assignment_id,
+                    data.submitted_by,
+                    is_team_work,
+                    data.team_id,
+                    data.team_id,
+                ),
+            )
+            existing_rows = await cur.fetchall()
+
+            if not is_admin and any(
+                r["status"] == "graded" or r["score"] is not None
+                for r in existing_rows
+            ):
+                raise SubmissionGradedError()
+
+        if len(data.file_ids) != len(set(data.file_ids)) or not await lock_submission_files(
+            conn, data.file_ids, user_id
+        ):
+            raise SubmissionFileAccessError()
+
+        if not is_admin and existing_rows:
+            raise SubmissionAlreadyExistsError()
+
+        result = await create_submission(conn, data, is_late=is_late)
+        await attach_submission_files(conn, data.file_ids, result["id"])
+        await conn.commit()
+        return result
+    except Exception:
+        await conn.rollback()
+        raise
+
+
+async def replace_submission_file_atomic(
+    conn: psycopg.AsyncConnection,
+    *,
+    submission_id: UUID,
+    assignment_id: UUID,
+    submitted_by: UUID,
+    team_id: UUID | None,
+    answer_text: str | None,
+    due_date: datetime | None,
+    file_data: FileCreateRequest,
+    is_team_work: bool = False,
+) -> tuple[dict, dict, list[tuple[str, str]], bool]:
+    """Atomically lock/upsert a submission, replace its file row, and COMMIT.
+
+    Returns (submission_row, new_file_row, old_s3_objects, created).
+    Old S3 objects MUST be deleted only after this function returns (post-COMMIT).
+    """
+    now_utc = datetime.now(timezone.utc)
+    is_late = bool(due_date is not None and now_utc > due_date)
+    old_s3_objects: list[tuple[str, str]] = []
+
+    try:
+        async with conn.cursor(row_factory=dict_row) as cur:
+            await cur.execute(
+                """
+                SELECT *
+                FROM submissions
+                WHERE assignment_id = %s
+                  AND (
+                      submitted_by = %s
+                      OR (%s = TRUE AND %s::uuid IS NOT NULL AND team_id = %s::uuid)
+                  )
+                ORDER BY attempt_number DESC, submitted_at DESC, id DESC
+                FOR UPDATE;
+                """,
+                (assignment_id, submitted_by, is_team_work, team_id, team_id),
+            )
+            all_rows = await cur.fetchall()
+            if any(
+                row["status"] == "graded" or row["score"] is not None
+                for row in all_rows
+            ):
+                raise SubmissionGradedError()
+            locked = all_rows[0] if all_rows else None
+
+            if locked is not None:
+                if locked["status"] == "graded" or locked["score"] is not None:
+                    raise SubmissionGradedError()
+                actual_submission_id = locked["id"]
+                await cur.execute(
+                    "SELECT id, meta FROM files WHERE submission_id = %s FOR UPDATE;",
+                    (actual_submission_id,),
+                )
+                for row in await cur.fetchall():
+                    obj = _extract_s3_object(row.get("meta"))
+                    if obj is not None:
+                        old_s3_objects.append(obj)
+                await cur.execute(
+                    "DELETE FROM files WHERE submission_id = %s;",
+                    (actual_submission_id,),
+                )
+                await cur.execute(
+                    """
+                    UPDATE submissions
+                    SET status = 'submitted',
+                        submitted_at = %s,
+                        updated_at = %s,
+                        is_late = %s,
+                        answer_text = COALESCE(%s, answer_text)
+                    WHERE id = %s
+                    RETURNING *;
+                    """,
+                    (now_utc, now_utc, is_late, answer_text, actual_submission_id),
+                )
+                submission_row = await cur.fetchone()
+                created = False
+            else:
+                actual_submission_id = submission_id
+                await cur.execute(
+                    """
+                    INSERT INTO submissions (
+                        id, assignment_id, team_id, submitted_by, status,
+                        attempt_number, answer_text, submitted_at, is_late, updated_at
+                    )
+                    VALUES (%s, %s, %s, %s, 'submitted', 1, %s, %s, %s, %s)
+                    RETURNING *;
+                    """,
+                    (
+                        actual_submission_id,
+                        assignment_id,
+                        team_id,
+                        submitted_by,
+                        answer_text,
+                        now_utc,
+                        is_late,
+                        now_utc,
+                    ),
+                )
+                submission_row = await cur.fetchone()
+                created = True
+
+            meta_json = json.dumps(file_data.meta) if file_data.meta else None
+            await cur.execute(
+                """
+                INSERT INTO files (
+                    uploader_id, lesson_id, submission_id, file_type,
+                    url, file_name, size_bytes, mime_type, meta
+                )
+                VALUES (%s, NULL, %s, %s, %s, %s, %s, %s, %s)
+                RETURNING *;
+                """,
+                (
+                    file_data.uploader_id,
+                    actual_submission_id,
+                    file_data.file_type,
+                    file_data.url,
+                    file_data.file_name,
+                    file_data.size_bytes,
+                    file_data.mime_type,
+                    meta_json,
+                ),
+            )
+            file_row = await cur.fetchone()
+
+        await conn.commit()
+        return submission_row, file_row, old_s3_objects, created
+    except Exception:
+        await conn.rollback()
+        raise
+
+
+async def resubmit_work_atomic(
+    conn: psycopg.AsyncConnection,
+    *,
+    submission_id: UUID,
+    user_id: UUID,
+    is_admin: bool,
+    data: SubmissionUpdateRequest,
+    due_date: datetime | None,
+) -> tuple[dict, list[tuple[str, str]]]:
+    """Lock submission FOR UPDATE, allow replacement while ungraded, replace files, and COMMIT."""
+    now_utc = datetime.now(timezone.utc)
+    is_late = bool(due_date is not None and now_utc > due_date)
+    old_s3_objects: list[tuple[str, str]] = []
+
+    try:
+        async with conn.cursor(row_factory=dict_row) as cur:
+            await cur.execute(
+                "SELECT * FROM submissions WHERE id = %s FOR UPDATE;",
+                (submission_id,),
+            )
+            locked = await cur.fetchone()
+            if locked is None:
+                return None, []
+            if not is_admin and (
+                locked["status"] == "graded" or locked["score"] is not None
+            ):
+                raise SubmissionGradedError()
+
+        if len(data.file_ids) != len(set(data.file_ids)) or not await lock_submission_files(
+            conn, data.file_ids, user_id, submission_id
+        ):
+            raise SubmissionFileAccessError()
+
+        async with conn.cursor(row_factory=dict_row) as cur:
+            if data.file_ids:
+                await cur.execute(
+                    "SELECT id, meta FROM files WHERE submission_id = %s AND NOT (id = ANY(%s)) FOR UPDATE;",
+                    (submission_id, data.file_ids),
+                )
+                for row in await cur.fetchall():
+                    obj = _extract_s3_object(row.get("meta"))
+                    if obj is not None:
+                        old_s3_objects.append(obj)
+                await cur.execute(
+                    "DELETE FROM files WHERE submission_id = %s AND NOT (id = ANY(%s));",
+                    (submission_id, data.file_ids),
+                )
+
+            update_data = data.model_dump(exclude_unset=True, exclude={"file_ids"})
+            if data.status is not None:
+                update_data["status"] = data.status
+            update_data["submitted_at"] = now_utc
+            update_data["updated_at"] = now_utc
+            update_data["is_late"] = is_late
+            set_clauses = [
+                sql.SQL("{} = %s").format(sql.Identifier(col))
+                for col in update_data.keys()
+            ]
+            query = sql.SQL(
+                "UPDATE submissions SET {} WHERE id = %s RETURNING *;"
+            ).format(sql.SQL(", ").join(set_clauses))
+            values = list(update_data.values()) + [submission_id]
+            await cur.execute(query, values)
+            updated = await cur.fetchone()
+
+        if data.file_ids:
+            await attach_submission_files(conn, data.file_ids, submission_id)
+
+        await conn.commit()
+        return updated, old_s3_objects
+    except Exception:
+        await conn.rollback()
+        raise
 
 
 async def get_submission_by_id(
@@ -1037,6 +1475,28 @@ async def count_submission_files(
     query = "SELECT count(*) AS n FROM files WHERE submission_id = %s;"
     async with conn.cursor(row_factory=dict_row) as cur:
         await cur.execute(query, (submission_id,))
+        row = await cur.fetchone()
+        return int(row["n"]) if row else 0
+
+
+async def count_remaining_submission_files(
+    conn: psycopg.AsyncConnection,
+    submission_id: UUID,
+    exclude_file_id: UUID,
+) -> int:
+    """Количество готовых или внешних файлов сдачи, остающихся после удаления exclude_file_id."""
+    query = """
+        SELECT count(*) AS n
+        FROM files
+        WHERE submission_id = %s
+          AND id <> %s
+          AND (
+              COALESCE(meta->>'storage', '') <> 's3'
+              OR meta->>'upload_status' = 'ready'
+          );
+    """
+    async with conn.cursor(row_factory=dict_row) as cur:
+        await cur.execute(query, (submission_id, exclude_file_id))
         row = await cur.fetchone()
         return int(row["n"]) if row else 0
 
@@ -1159,6 +1619,99 @@ async def get_assignment_student_submissions(
     """
     async with conn.cursor(row_factory=dict_row) as cur:
         await cur.execute(query, params)
+        return await cur.fetchall()
+
+
+async def get_teacher_recent_submissions(
+    conn: psycopg.AsyncConnection,
+    teacher_id: UUID,
+    *,
+    limit: int = 10,
+    only_ungraded: bool = True,
+) -> list[dict]:
+    """Лента последних сданных работ по всем опубликованным курсам преподавателя одним SQL-запросом."""
+    status_filter = (
+        "ls.status = 'submitted' AND ls.score IS NULL"
+        if only_ungraded
+        else "ls.status IN ('submitted', 'graded')"
+    )
+
+    query = f"""
+        WITH ranked_submissions AS (
+            SELECT s.id AS submission_id,
+                   s.assignment_id,
+                   a.title AS assignment_title,
+                   d.id AS discipline_id,
+                   d.title AS discipline_title,
+                   s.submitted_by,
+                   s.submitted_at,
+                   s.is_late,
+                   s.status,
+                   s.score,
+                   ROW_NUMBER() OVER (
+                       PARTITION BY s.assignment_id,
+                                    (a.is_team_work AND s.team_id IS NOT NULL),
+                                    CASE
+                                        WHEN a.is_team_work AND s.team_id IS NOT NULL THEN s.team_id
+                                        ELSE s.submitted_by
+                                    END
+                       ORDER BY s.attempt_number DESC, s.submitted_at DESC, s.id DESC
+                   ) AS rn
+            FROM discipline_members teacher_dm
+            JOIN disciplines d
+              ON d.id = teacher_dm.discipline_id
+             AND d.status = 'published'
+            JOIN assignments a
+              ON a.discipline_id = d.id
+            JOIN submissions s
+              ON s.assignment_id = a.id
+            WHERE teacher_dm.user_id = %s
+              AND teacher_dm.role IN ('owner', 'teacher')
+              AND teacher_dm.status = 'active'
+        )
+        SELECT ls.submission_id,
+               ls.assignment_id,
+               ls.assignment_title,
+               ls.discipline_id,
+               ls.discipline_title,
+               u.id AS student_id,
+               u.first_name AS student_first_name,
+               u.last_name AS student_last_name,
+               ls.submitted_at,
+               ls.is_late,
+               ls.status
+        FROM ranked_submissions ls
+        JOIN discipline_members student_dm
+          ON student_dm.discipline_id = ls.discipline_id
+         AND student_dm.user_id = ls.submitted_by
+         AND student_dm.role = 'student'
+         AND student_dm.status = 'active'
+        JOIN users u
+          ON u.id = ls.submitted_by
+         AND u.is_active = TRUE
+        WHERE ls.rn = 1
+          AND {status_filter}
+          AND (
+              NOT EXISTS (
+                  SELECT 1
+                  FROM files fl
+                  WHERE fl.submission_id = ls.submission_id
+              )
+              OR EXISTS (
+                  SELECT 1
+                  FROM files fl
+                  WHERE fl.submission_id = ls.submission_id
+                    AND (
+                        COALESCE(fl.meta->>'storage', '') <> 's3'
+                        OR fl.meta->>'upload_status' = 'ready'
+                    )
+              )
+          )
+        ORDER BY ls.submitted_at DESC, ls.submission_id DESC
+        LIMIT %s;
+    """
+    async with conn.cursor(row_factory=dict_row) as cur:
+        await cur.execute(query, (teacher_id, limit))
         return await cur.fetchall()
 
 

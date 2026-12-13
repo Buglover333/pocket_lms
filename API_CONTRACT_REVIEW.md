@@ -53,6 +53,7 @@
 | GET | `/api/get_calendar` | Get Calendar |
 | GET | `/api/deadlines` | Get Deadlines |
 | POST | `/api/submit_work` | Submit Work |
+| POST | `/api/assignments/{assignment_id}/submit` | Upload Submission File |
 | POST | `/api/resubmit_work` | Resubmit Work |
 | GET | `/api/get_submissions` | Get Submissions |
 | GET | `/api/assignments/{assignment_id}/submissions` | Get Assignment Submissions |
@@ -1463,6 +1464,56 @@ Submit Work
   "feedback": "Пример",
   "grader_id": "00000000-0000-4000-8000-000000000001",
   "graded_at": "2026-10-25T12:00:00Z"
+}
+```
+
+Ошибки: 401 — нет/недействителен токен; 403 — нет доступа; 404 — объект не найден; 422 — неверные входные данные. Для завершения загрузки и повторной сдачи также возможен 409. Для S3 без конфигурации — 503. Конкретные применимые ошибки описаны в обработчиках.
+
+## POST /api/assignments/{assignment_id}/submit
+
+Загрузка или свободная замена файла сдачи в S3 до выставления оценки.
+
+| Параметр | Где | Тип | Обязателен |
+|---|---|---|---|
+| `assignment_id` | path | uuid | Да |
+
+JSON-тело не передаётся.
+
+Успешный ответ: HTTP 201.
+
+Схема ответа: `SubmissionDataResponse`.
+
+Пример формы ответа (синтетический):
+
+```json
+{
+  "submission": {
+    "id": "00000000-0000-4000-8000-000000000001",
+    "assignment_id": "00000000-0000-4000-8000-000000000001",
+    "team_id": "00000000-0000-4000-8000-000000000001",
+    "submitted_by": "00000000-0000-4000-8000-000000000001",
+    "status": "draft",
+    "attempt_number": 1,
+    "answer_text": "Пример",
+    "submitted_at": "2026-10-25T12:00:00Z",
+    "is_late": true,
+    "updated_at": "2026-10-25T12:00:00Z",
+    "score": 1,
+    "feedback": "Пример",
+    "grader_id": "00000000-0000-4000-8000-000000000001",
+    "graded_at": "2026-10-25T12:00:00Z"
+  },
+  "files": [
+    {
+      "file_type": "link",
+      "url": "https://example.com/document.pdf",
+      "id": "00000000-0000-4000-8000-000000000001",
+      "uploader_id": "00000000-0000-4000-8000-000000000001",
+      "lesson_id": "00000000-0000-4000-8000-000000000001",
+      "submission_id": "00000000-0000-4000-8000-000000000001",
+      "created_at": "2026-10-25T12:00:00Z"
+    }
+  ]
 }
 ```
 

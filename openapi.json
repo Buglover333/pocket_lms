@@ -5005,10 +5005,9 @@
           },
           "max_score": {
             "type": "integer",
-            "maximum": 999.0,
             "exclusiveMinimum": 0.0,
             "title": "Max Score",
-            "description": "Максимальный балл (1..999)",
+            "description": "Максимальный балл (> 0)",
             "default": 100
           },
           "due_date": {
@@ -5588,10 +5587,9 @@
           },
           "max_score": {
             "type": "integer",
-            "maximum": 999.0,
             "exclusiveMinimum": 0.0,
             "title": "Max Score",
-            "description": "Максимальный балл (1..999)",
+            "description": "Максимальный балл (> 0)",
             "default": 100
           },
           "due_date": {
@@ -7204,8 +7202,10 @@
           },
           "score": {
             "type": "integer",
+            "maximum": 999.0,
             "minimum": 0.0,
-            "title": "Score"
+            "title": "Score",
+            "description": "Итоговый балл (0..999)"
           },
           "feedback": {
             "anyOf": [

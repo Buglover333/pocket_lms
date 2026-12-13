@@ -301,6 +301,8 @@ async def grade_submission(
             detail="Нельзя оценить черновик работы до отправки студентом",
         )
 
+    if data.score > 999:
+        raise HTTPException(422, "Балл не может превышать 999")
     if data.score > assignment["max_score"]:
         raise HTTPException(422, "Балл не может превышать максимум задания")
 

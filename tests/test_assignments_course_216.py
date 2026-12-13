@@ -917,6 +917,119 @@ class AssignmentsCourse216Tests(unittest.TestCase):
             409,
         )
 
+    def test_legacy_max_score_above_999_reads_and_grading_bounds(self):
+        course = self._create_course()
+        self._add_member(course["id"], self.student["id"])
+
+        # Ordinary assignment (max_score=100) via API
+        normal_resp = self.client.post(
+            "/api/create_assignment",
+            json={
+                "discipline_id": str(course["id"]),
+                "title": "Обычное задание",
+                "description_markdown": "ТЗ",
+                "max_score": 100,
+            },
+            headers=self.teacher_headers,
+        )
+        self.assertEqual(normal_resp.status_code, 201, normal_resp.text)
+
+        # Legacy assignment inserted directly into DB with max_score=1000
+        legacy = self.db.execute(
+            """INSERT INTO assignments (discipline_id, title, description_markdown, max_score, is_published, created_by)
+               VALUES (%s, 'Старое задание 1000', 'ТЗ старое', 1000, TRUE, %s)
+               RETURNING *""",
+            (course["id"], self.teacher["id"]),
+        ).fetchone()
+        legacy_id = str(legacy["id"])
+
+        # Creating a new assignment with max_score=1000 still fails with 422
+        self.assert_error(
+            self.client.post(
+                "/api/create_assignment",
+                json={
+                    "discipline_id": str(course["id"]),
+                    "title": "Новое задание 1000",
+                    "description_markdown": "ТЗ",
+                    "max_score": 1000,
+                },
+                headers=self.teacher_headers,
+            ),
+            422,
+        )
+
+        # GET /api/get_assignments returns 200 OK with max_score == 1000 for both teacher and student
+        for hdrs in (self.teacher_headers, self.student_headers):
+            r_list = self.client.get(
+                "/api/get_assignments",
+                params={"course_id": str(course["id"])},
+                headers=hdrs,
+            )
+            self.assertEqual(r_list.status_code, 200, r_list.text)
+            by_id = {x["id"]: x for x in r_list.json()}
+            self.assertEqual(by_id[normal_resp.json()["id"]]["max_score"], 100)
+            self.assertEqual(by_id[legacy_id]["max_score"], 1000)
+
+        # GET /api/get_assignment_data returns 200 OK with max_score == 1000
+        r_data = self.client.get(
+            "/api/get_assignment_data",
+            params={"assignment_id": legacy_id},
+            headers=self.student_headers,
+        )
+        self.assertEqual(r_data.status_code, 200, r_data.text)
+        self.assertEqual(r_data.json()["assignment"]["max_score"], 1000)
+
+        # PATCH /api/update_assignment (without changing max_score) also succeeds on legacy assignment
+        r_patch = self.client.patch(
+            "/api/update_assignment",
+            params={"assignment_id": legacy_id},
+            json={"title": "Старое задание 1000 (обн.)"},
+            headers=self.teacher_headers,
+        )
+        self.assertEqual(r_patch.status_code, 200, r_patch.text)
+        self.assertEqual(r_patch.json()["max_score"], 1000)
+
+        # Student submits; grading with >999 returns 422 (no numeric(5,2) 500 overflow), <=999 returns 200
+        sid = self.client.post(
+            "/api/submit_work",
+            json={
+                "assignment_id": legacy_id,
+                "submitted_by": str(self.student["id"]),
+                "answer_text": "Решение старого задания",
+            },
+            headers=self.student_headers,
+        ).json()["id"]
+
+        for bad_score in (1000, 1001):
+            self.assert_error(
+                self.client.post(
+                    "/api/grade_submission",
+                    params={"submission_id": sid},
+                    json={"score": bad_score},
+                    headers=self.teacher_headers,
+                ),
+                422,
+            )
+
+        r_grade = self.client.post(
+            "/api/grade_submission",
+            params={"submission_id": sid},
+            json={"score": 999, "feedback": "Максимум numeric(5,2)"},
+            headers=self.teacher_headers,
+        )
+        self.assertEqual(r_grade.status_code, 200, r_grade.text)
+        self.assertEqual(r_grade.json()["score"], 999)
+
+        r_grades = self.client.get(
+            "/api/get_grades",
+            params={"course_id": str(course["id"])},
+            headers=self.student_headers,
+        )
+        self.assertEqual(r_grades.status_code, 200, r_grades.text)
+        by_aid = {x["assignment_id"]: x for x in r_grades.json()}
+        self.assertEqual(by_aid[legacy_id]["max_score"], 1000)
+        self.assertEqual(by_aid[legacy_id]["score"], 999)
+
     def test_download_file_idor_and_access_matrix(self):
         course = self._create_course()
         foreign_course = self._create_course(title="Чужой курс")

@@ -227,7 +227,7 @@ class GradeSubmissionRequest(SubmissionReviewRequest):
 
     model_config = ConfigDict(extra="forbid")
     status: Literal["graded"] = "graded"
-    score: StrictInt = Field(ge=0)
+    score: StrictInt = Field(ge=0, le=999, description="Итоговый балл (0..999)")
     grader_id: UUID | None = None
 
 

@@ -1624,7 +1624,7 @@ Grade Submission
 | Поле | Тип | Обязательно | Описание |
 |---|---|---|---|
 | `status` | string | Нет |  |
-| `score` | integer | Да |  |
+| `score` | integer | Да | Итоговый балл (0..999) |
 | `feedback` | string / null | Нет | Рецензия / разбор ошибок преподавателем |
 | `grader_id` | uuid / null | Нет |  |
 

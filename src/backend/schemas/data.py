@@ -410,7 +410,7 @@ class AssignmentBase(BaseModel):
         default=False, description="Командное задание (True) или индивидуальное (False)"
     )
     max_score: StrictInt = Field(
-        default=100, gt=0, le=999, description="Максимальный балл (1..999)"
+        default=100, gt=0, description="Максимальный балл (> 0)"
     )
     due_date: datetime | None = Field(None, description="Дедлайн сдачи")
     template_file_id: UUID | None = Field(
@@ -425,6 +425,9 @@ class AssignmentBase(BaseModel):
 
 
 class AssignmentCreateRequest(AssignmentBase):
+    max_score: StrictInt = Field(
+        default=100, gt=0, le=999, description="Максимальный балл (1..999)"
+    )
     discipline_id: UUID | None = Field(
         default=None,
         description="ID курса, к которому привязано задание (обязателен, если не указан lesson_id)",
@@ -561,7 +564,7 @@ class SubmissionReviewRequest(BaseModel):
         ..., description="graded (оценено) | returned (на доработку)"
     )
     score: float | None = Field(
-        None, ge=0, description="Итоговый балл (обязателен при status='graded')"
+        None, ge=0, le=999, description="Итоговый балл (обязателен при status='graded')"
     )
     feedback: str | None = Field(
         None, description="Рецензия / разбор ошибок преподавателем"

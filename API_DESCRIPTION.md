@@ -49,6 +49,7 @@ SPA-сборка frontend раздаётся от корня (`GET /` и кли�
 | PATCH | `/api/update_assignment` | Update Assignment | 200 AssignmentResponse |
 | DELETE | `/api/delete_assignment` | Delete Assignment | 200 SuccessResponse |
 | GET | `/api/get_calendar` | Get Calendar | 200 object |
+| GET | `/api/deadlines` | Get Deadlines | 200 array<DeadlineItem> |
 | POST | `/api/submit_work` | Submit Work | 201 SubmissionResponse |
 | POST | `/api/resubmit_work` | Resubmit Work | 200 SubmissionResponse |
 | GET | `/api/get_submissions` | Get Submissions | 200 SubmissionsResponse |

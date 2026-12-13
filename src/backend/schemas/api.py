@@ -139,6 +139,18 @@ class CourseAssignmentItem(AssignmentResponse):
     score: int | float | None = None
 
 
+class DeadlineItem(BaseModel):
+    """Элемент общего списка ближайших дедлайнов пользователя по всем курсам."""
+
+    assignment_id: UUID
+    title: str
+    due_date: datetime
+    discipline_id: UUID
+    discipline_title: str
+    course_role: MemberRole
+    submission_status: StudentSubmissionStatus | None = None
+
+
 class SubmissionFileSummary(BaseModel):
     file_id: UUID
     file_name: str | None = None

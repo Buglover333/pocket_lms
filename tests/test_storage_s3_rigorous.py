@@ -1,11 +1,13 @@
 """Исчерпывающие тесты S3 хранилища (storage.py), роутера файлов (files.py) и сквозной интеграции."""
 
+import io
 import os
 import re
 import socket
 import unittest
 from unittest.mock import AsyncMock, MagicMock, patch
 from uuid import UUID, uuid4
+import zipfile
 
 import boto3
 from botocore.exceptions import BotoCoreError, ClientError, EndpointConnectionError
@@ -588,7 +590,7 @@ class LiveS3EndToEndHttpTests(unittest.TestCase):
         5. Реальный HTTP GET скачивание и побайтовое совпадение
         6. delete_file -> реальный DELETE в S3 и проверка отсутствия объекта
         """
-        file_payload = b"Sample assignment solution binary payload 2026 \x00\x01\x02\xff"
+        file_payload = b"%PDF-1.4\nSample assignment solution binary payload 2026 \x00\x01\x02\xff"
         payload_size = len(file_payload)
         file_name = "homework_solution.pdf"
         mime_type = "application/pdf"
@@ -835,7 +837,11 @@ class LiveS3EndToEndHttpTests(unittest.TestCase):
 
     def test_e2e_cyrillic_filename_download(self):
         """Проверка работы с кириллическими именами файлов при формировании ссылки скачивания."""
-        payload = b"Russian content: \xd0\xbf\xd1\x80\xd0\xb8\xd0\xb2\xd0\xb5\xd1\x82"
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w") as zf:
+            zf.writestr("[Content_Types].xml", "<Types/>")
+            zf.writestr("word/document.xml", "<document>Russian content: привет</document>")
+        payload = buf.getvalue()
         file_name = "Лабораторная_работа_1.docx"
         file_id = uuid4()
         user_id = DEFAULT_MOCK_USER["id"]
@@ -937,15 +943,17 @@ class LiveS3EndToEndHttpTests(unittest.TestCase):
                 self.assertEqual(comp_resp.status_code, 503)
                 self.assertIn("Хранилище недоступно", comp_resp.json()["detail"])
 
-                # delete_file при падении S3
-                with patch("backend.db.methods.delete_file", return_value=True):
+                # delete_file при падении S3 после COMMIT БД: клиент получает 200, ошибка пишется в лог
+                with patch("backend.db.methods.delete_file", return_value=True), \
+                     self.assertLogs("backend.s3.storage", level="WARNING") as logs:
                     del_resp = self.client.delete(
                         "/api/delete_file",
                         params={"file_id": str(file_id)},
                         headers={"Authorization": "Bearer dev-token"},
                     )
-                    self.assertEqual(del_resp.status_code, 503)
-                    self.assertIn("Хранилище недоступно", del_resp.json()["detail"])
+                    self.assertEqual(del_resp.status_code, 200)
+                    self.assertEqual(del_resp.json(), {"ok": True})
+                    self.assertTrue(any("uploads/user/file.pdf" in msg for msg in logs.output))
 
 
 if __name__ == "__main__":

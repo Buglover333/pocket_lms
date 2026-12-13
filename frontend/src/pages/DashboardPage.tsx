@@ -1,15 +1,57 @@
-import { useState } from 'react';
-import { Link } from 'react-router-dom';
+import { useEffect, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { useAuth } from '@/features/auth/AuthContext';
+import {
+  acceptInvitation,
+  createCourse,
+} from '@/features/dashboard/api/dashboardApi';
+import { CoursesSection } from '@/features/dashboard/components/CoursesSection';
+import {
+  CreateCourseDialog,
+  type CreateCourseFormValues,
+} from '@/features/dashboard/components/CreateCourseDialog';
+import { DashboardHeader } from '@/features/dashboard/components/DashboardHeader';
+import { DashboardSkeleton } from '@/features/dashboard/components/DashboardSkeleton';
+import { DeadlinesSection } from '@/features/dashboard/components/DeadlinesSection';
+import { JoinCourseDialog } from '@/features/dashboard/components/JoinCourseDialog';
+import { RecentSubmissionsSection } from '@/features/dashboard/components/RecentSubmissionsSection';
+import { useDashboardData } from '@/features/dashboard/hooks/useDashboardData';
 import { getApiErrorMessage } from '@/shared/api/http';
-import { ROUTES } from '@/shared/config/routes';
+import { EmptyState } from '@/shared/ui/EmptyState';
+import { ErrorState } from '@/shared/ui/ErrorState';
 
 export function DashboardPage() {
   const { user, logout } = useAuth();
+  const navigate = useNavigate();
+
   const [isLoggingOut, setIsLoggingOut] = useState(false);
   const [logoutError, setLogoutError] = useState<string | null>(null);
+  const [isCreateDialogOpen, setIsCreateDialogOpen] = useState(false);
+  const [isJoinDialogOpen, setIsJoinDialogOpen] = useState(false);
+
+  const {
+    courses,
+    deadlines,
+    recentSubmissions,
+    studentCourses,
+    teacherCourses,
+    refetchCourses,
+    refetchDeadlines,
+    refetchRecentSubmissions,
+  } = useDashboardData(user?.id);
+
+  useEffect(() => {
+    document.title = 'Мои курсы — Учебное пространство';
+  }, []);
+
+  const userFullName = user
+    ? `${user.first_name} ${user.last_name}`.trim()
+    : '';
+
+  const isEmptyCourses =
+    courses.status === 'success' && courses.data.length === 0;
 
   const handleLogout = async () => {
     if (isLoggingOut) {
@@ -31,65 +73,144 @@ export function DashboardPage() {
     }
   };
 
+  const handleCreateCourse = async (values: CreateCourseFormValues) => {
+    if (!user) {
+      throw new Error('Пользователь не авторизован');
+    }
+    const created = await createCourse({
+      title: values.title,
+      description: values.description,
+      status: 'published',
+      author_id: user.id,
+    });
+    void refetchCourses();
+    void refetchRecentSubmissions();
+    return created;
+  };
+
+  const handleJoinCourse = async (rawCode: string) => {
+    await acceptInvitation(rawCode);
+    void refetchCourses();
+    void refetchDeadlines();
+  };
+
+  const handleOpenCourse = (courseId: string) => {
+    navigate(`/courses/${courseId}`);
+  };
+
+  const courseActionButtons = (
+    <>
+      <Button type="button" onClick={() => setIsCreateDialogOpen(true)}>
+        Создать курс
+      </Button>
+      <Button
+        type="button"
+        variant="outline"
+        onClick={() => setIsJoinDialogOpen(true)}
+      >
+        Вступить по коду
+      </Button>
+    </>
+  );
+
   return (
-    <main className="mx-auto max-w-2xl space-y-6 p-6">
-      <header className="flex items-center justify-between border-b pb-4">
-        <div className="space-y-1">
-          <h1 className="text-xl font-semibold">Pocket LMS — Дашборд</h1>
-          <p className="text-sm text-muted-foreground">
-            Статус: <span className="font-medium text-foreground">Авторизован</span>
-            {user ? ` (${user.first_name} ${user.last_name} — ${user.email})` : ''}
-          </p>
+    <div className="min-h-screen bg-background text-foreground">
+      <DashboardHeader
+        userFullName={userFullName}
+        isLoggingOut={isLoggingOut}
+        onLogout={() => void handleLogout()}
+      />
+
+      <main className="mx-auto w-full max-w-6xl space-y-8 px-6 py-8">
+        {logoutError && (
+          <Alert variant="destructive">
+            <AlertDescription className="flex w-full flex-wrap items-center justify-between gap-3">
+              <span>{logoutError}</span>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={isLoggingOut}
+                onClick={() => void handleLogout()}
+              >
+                Повторить выход
+              </Button>
+            </AlertDescription>
+          </Alert>
+        )}
+
+        <div className="space-y-4">
+          <h1 className="text-3xl font-bold tracking-tight text-foreground">
+            Мои курсы
+          </h1>
+          {!isEmptyCourses && (
+            <div className="flex flex-wrap items-center gap-3">
+              {courseActionButtons}
+            </div>
+          )}
         </div>
-        <Button
-          type="button"
-          variant="outline"
-          disabled={isLoggingOut}
-          onClick={() => void handleLogout()}
-        >
-          {isLoggingOut ? 'Выход...' : 'Выйти'}
-        </Button>
-      </header>
 
-      {logoutError && (
-        <Alert variant="destructive">
-          <AlertDescription className="flex w-full flex-wrap items-center justify-between gap-3">
-            <span>{logoutError}</span>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              disabled={isLoggingOut}
-              onClick={() => void handleLogout()}
-            >
-              Повторить выход
-            </Button>
-          </AlertDescription>
-        </Alert>
-      )}
+        {courses.status === 'loading' && <DashboardSkeleton />}
 
-      <nav aria-label="Заглушки навигации" className="space-y-2">
-        <h2 className="text-sm font-medium text-muted-foreground">
-          Проверка маршрутов
-        </h2>
-        <ul className="flex flex-wrap gap-3 text-sm">
-          <li>
-            <Link to={ROUTES.DASHBOARD} className="underline">
-              Главная (/)
-            </Link>
-          </li>
-          <li>
-            <Link to={ROUTES.FORBIDDEN} className="underline">
-              Нет доступа (/403)
-            </Link>
-          </li>
-          <li>
-            <Link to="/non-existent-route" className="underline">
-              Неизвестный маршрут (404)
-            </Link>
-          </li>
-        </ul>
-      </nav>
-    </main>
+        {courses.status === 'error' && (
+          <ErrorState
+            headingLevel="h2"
+            title="Не удалось загрузить курсы"
+            description="Проверьте соединение и попробуйте ещё раз."
+            onRetry={() => void refetchCourses()}
+            isRetrying={courses.isFetching}
+          />
+        )}
+
+        {isEmptyCourses && (
+          <EmptyState
+            headingLevel="h2"
+            title="У вас пока нет курсов"
+            description="Создайте первый курс или вступите в существующий по коду."
+            actions={courseActionButtons}
+          />
+        )}
+
+        {courses.status === 'success' && courses.data.length > 0 && (
+          <div className="space-y-8">
+            {studentCourses.length > 0 && (
+              <DeadlinesSection
+                state={deadlines}
+                onRetry={() => void refetchDeadlines()}
+              />
+            )}
+
+            {teacherCourses.length > 0 && (
+              <RecentSubmissionsSection
+                state={recentSubmissions}
+                onRetry={() => void refetchRecentSubmissions()}
+              />
+            )}
+
+            {studentCourses.length > 0 && (
+              <CoursesSection title="Учусь" courses={studentCourses} />
+            )}
+
+            {teacherCourses.length > 0 && (
+              <CoursesSection title="Преподаю" courses={teacherCourses} />
+            )}
+          </div>
+        )}
+      </main>
+
+      <CreateCourseDialog
+        open={isCreateDialogOpen}
+        onOpenChange={setIsCreateDialogOpen}
+        onSubmitCourse={handleCreateCourse}
+        onOpenCourse={handleOpenCourse}
+      />
+
+      <JoinCourseDialog
+        open={isJoinDialogOpen}
+        onOpenChange={setIsJoinDialogOpen}
+        onSubmitCode={handleJoinCourse}
+        onOpenCourse={handleOpenCourse}
+      />
+    </div>
   );
 }

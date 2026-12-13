@@ -56,6 +56,9 @@ describe('AuthProvider startup session resolution & logout', () => {
         });
       }),
       http.post('*/auth/logout', () => HttpResponse.json({ ok: true })),
+      http.get('*/get_courses', () => HttpResponse.json([])),
+      http.get('*/deadlines', () => HttpResponse.json([])),
+      http.get('*/submissions/recent', () => HttpResponse.json([])),
     );
 
     render(
@@ -69,7 +72,7 @@ describe('AuthProvider startup session resolution & logout', () => {
     expect(screen.getByRole('status')).toHaveTextContent('Проверка сессии...');
 
     await waitFor(() => {
-      expect(screen.getByText('Pocket LMS — Дашборд')).toBeInTheDocument();
+      expect(screen.getByRole('heading', { name: 'Мои курсы' })).toBeInTheDocument();
     });
     expect(requestedUserId).toBe('user-42');
     expect(screen.getByText(/Анна Иванова/)).toBeInTheDocument();
@@ -146,6 +149,9 @@ describe('AuthProvider startup session resolution & logout', () => {
         }
         return HttpResponse.json({ ok: true });
       }),
+      http.get('*/get_courses', () => HttpResponse.json([])),
+      http.get('*/deadlines', () => HttpResponse.json([])),
+      http.get('*/submissions/recent', () => HttpResponse.json([])),
     );
 
     render(
@@ -157,7 +163,7 @@ describe('AuthProvider startup session resolution & logout', () => {
     );
 
     await waitFor(() => {
-      expect(screen.getByText('Pocket LMS — Дашборд')).toBeInTheDocument();
+      expect(screen.getByRole('heading', { name: 'Мои курсы' })).toBeInTheDocument();
     });
 
     const user = userEvent.setup();
@@ -168,7 +174,7 @@ describe('AuthProvider startup session resolution & logout', () => {
         'Не удалось завершить сессию на сервере. Проверьте подключение и повторите выход',
       );
     });
-    expect(screen.getByText('Pocket LMS — Дашборд')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Мои курсы' })).toBeInTheDocument();
     expect(tokenStore.getAccessToken()).toBe('restored-token');
 
     await user.click(screen.getByRole('button', { name: 'Повторить выход' }));
@@ -178,7 +184,7 @@ describe('AuthProvider startup session resolution & logout', () => {
         'Сервер временно недоступен',
       );
     });
-    expect(screen.getByText('Pocket LMS — Дашборд')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Мои курсы' })).toBeInTheDocument();
     expect(tokenStore.getAccessToken()).toBe('restored-token');
 
     await user.click(screen.getByRole('button', { name: 'Повторить выход' }));
@@ -231,6 +237,9 @@ describe('AuthProvider startup session resolution & logout', () => {
           { status: 401 },
         );
       }),
+      http.get('*/get_courses', () => HttpResponse.json([])),
+      http.get('*/deadlines', () => HttpResponse.json([])),
+      http.get('*/submissions/recent', () => HttpResponse.json([])),
     );
 
     render(
@@ -242,7 +251,7 @@ describe('AuthProvider startup session resolution & logout', () => {
     );
 
     await waitFor(() => {
-      expect(screen.getByText('Pocket LMS — Дашборд')).toBeInTheDocument();
+      expect(screen.getByRole('heading', { name: 'Мои курсы' })).toBeInTheDocument();
     });
 
     const user = userEvent.setup();
@@ -292,6 +301,9 @@ describe('AuthProvider startup session resolution & logout', () => {
         await logoutGate;
         return HttpResponse.json({ ok: true });
       }),
+      http.get('*/get_courses', () => HttpResponse.json([])),
+      http.get('*/deadlines', () => HttpResponse.json([])),
+      http.get('*/submissions/recent', () => HttpResponse.json([])),
     );
 
     render(
@@ -303,7 +315,7 @@ describe('AuthProvider startup session resolution & logout', () => {
     );
 
     await waitFor(() => {
-      expect(screen.getByText('Pocket LMS — Дашборд')).toBeInTheDocument();
+      expect(screen.getByRole('heading', { name: 'Мои курсы' })).toBeInTheDocument();
     });
 
     const user = userEvent.setup();

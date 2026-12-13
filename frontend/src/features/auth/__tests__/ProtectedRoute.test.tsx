@@ -88,8 +88,10 @@ describe('ProtectedRoute & PublicOnlyRoute', () => {
       </MemoryRouter>,
     );
 
-    expect(screen.getByText('Pocket LMS — Дашборд')).toBeInTheDocument();
-    expect(screen.getByText(/Авторизован/)).toBeInTheDocument();
+    expect(
+      screen.getByRole('heading', { name: 'Мои курсы' }),
+    ).toBeInTheDocument();
+    expect(screen.getByText('Анна Иванова')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Выйти' })).toBeInTheDocument();
   });
 
@@ -102,6 +104,8 @@ describe('ProtectedRoute & PublicOnlyRoute', () => {
       </MemoryRouter>,
     );
 
-    expect(screen.getByText('Pocket LMS — Дашборд')).toBeInTheDocument();
+    expect(
+      screen.getByRole('heading', { name: 'Мои курсы' }),
+    ).toBeInTheDocument();
   });
 });

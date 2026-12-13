@@ -1,5 +1,7 @@
 export const ROUTES = {
   DASHBOARD: '/',
+  COURSE: '/courses/:courseId',
+  ASSIGNMENT: '/assignments/:assignmentId',
   LOGIN: '/login',
   REGISTER: '/register',
   RESET_PASSWORD: '/reset-password',

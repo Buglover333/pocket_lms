@@ -1,13 +1,22 @@
 @import "tailwindcss";
 @import "tw-animate-css";
+@import "@fontsource/manrope/400.css";
+@import "@fontsource/manrope/500.css";
+@import "@fontsource/manrope/600.css";
+@import "@fontsource/manrope/700.css";
+@import "@fontsource/manrope/800.css";
 
 @custom-variant dark (&:is(.dark *));
 
 @theme inline {
-  --radius-sm: calc(var(--radius) - 4px);
-  --radius-md: calc(var(--radius) - 2px);
+  --radius-sm: 0.5rem;
+  --radius-md: 0.625rem;
   --radius-lg: var(--radius);
   --radius-xl: calc(var(--radius) + 4px);
+  --color-header: var(--header);
+  --color-success: var(--success);
+  /* Links use the darker accent on light surfaces. */
+  --text-color-primary: var(--link);
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --color-card: var(--card);
@@ -30,29 +39,44 @@
 }
 
 :root {
-  --radius: 0.5rem;
-  --background: oklch(1 0 0);
-  --foreground: oklch(0.145 0 0);
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.145 0 0);
-  --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.145 0 0);
-  --primary: oklch(0.205 0 0);
-  --primary-foreground: oklch(0.985 0 0);
-  --secondary: oklch(0.97 0 0);
-  --secondary-foreground: oklch(0.205 0 0);
-  --muted: oklch(0.97 0 0);
-  --muted-foreground: oklch(0.556 0 0);
-  --accent: oklch(0.97 0 0);
-  --accent-foreground: oklch(0.205 0 0);
-  --destructive: #E7000B;
-  --destructive-foreground: oklch(0.985 0 0);
-  --border: oklch(0.922 0 0);
-  --input: oklch(0.922 0 0);
-  --ring: oklch(0.708 0 0);
+  --font-sans: "Manrope", ui-sans-serif, system-ui, sans-serif;
+  --text-sm: 0.875rem;
+  --text-sm--line-height: 1.25rem;
+  --text-base: 1rem;
+  --text-base--line-height: 1.5rem;
+  --spacing: 0.25rem;
+  --spacing-card: 1.5rem;
+  --spacing-section: 3rem;
+  --radius: 1.125rem;
+
+  --background: #f7f3ed;
+  --foreground: #332d3c;
+  --header: #f2eee8;
+  --card: #fffdf9;
+  --card-foreground: var(--foreground);
+  --popover: var(--card);
+  --popover-foreground: var(--foreground);
+  --primary: #d8c7ee;
+  --primary-foreground: #3d2e4f;
+  --secondary: var(--card);
+  --secondary-foreground: #73518f;
+  --muted: #ede7e5;
+  --muted-foreground: #716778;
+  --accent: #efe9f6;
+  --accent-foreground: var(--secondary-foreground);
+  --link: var(--secondary-foreground);
+  --destructive: #a53d50;
+  --destructive-foreground: #fff;
+  --success: #35685b;
+  --border: #e2dae7;
+  --input: rgb(115 81 143 / 28%);
+  --ring: var(--secondary-foreground);
 }
 
 .dark {
+  --link: var(--primary);
+  --header: var(--card);
+  --success: var(--foreground);
   --background: oklch(0.145 0 0);
   --foreground: oklch(0.985 0 0);
   --card: oklch(0.205 0 0);
@@ -79,6 +103,6 @@
     @apply border-border outline-ring/50;
   }
   body {
-    @apply bg-background text-foreground antialiased;
+    @apply bg-background font-sans text-base font-medium text-foreground antialiased;
   }
 }

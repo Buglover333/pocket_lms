@@ -54,6 +54,7 @@ GET /api/get_team_members — Get Team Members
 PATCH /api/update_group — Update Group
 DELETE /api/delete_group — Delete Group
 POST /api/upload_file — Upload File
+POST /api/materials/{material_id}/upload — Upload Material File
 GET /api/get_file — Get File
 DELETE /api/delete_file — Delete File
 POST /api/create_file_upload — Create File Upload

@@ -68,6 +68,7 @@
 | PATCH | `/api/update_group` | Update Group |
 | DELETE | `/api/delete_group` | Delete Group |
 | POST | `/api/upload_file` | Upload File |
+| POST | `/api/materials/{material_id}/upload` | Upload Material File |
 | GET | `/api/get_file` | Get File |
 | DELETE | `/api/delete_file` | Delete File |
 | POST | `/api/create_file_upload` | Create File Upload |
@@ -2056,6 +2057,36 @@ JSON-тело не передаётся.
   "url": "https://example.com/document.pdf"
 }
 ```
+
+Успешный ответ: HTTP 201.
+
+Схема ответа: `FileResponse`.
+
+Пример формы ответа (синтетический):
+
+```json
+{
+  "file_type": "link",
+  "url": "https://example.com/document.pdf",
+  "id": "00000000-0000-4000-8000-000000000001",
+  "uploader_id": "00000000-0000-4000-8000-000000000001",
+  "lesson_id": "00000000-0000-4000-8000-000000000001",
+  "submission_id": "00000000-0000-4000-8000-000000000001",
+  "created_at": "2026-10-25T12:00:00Z"
+}
+```
+
+Ошибки: 401 — нет/недействителен токен; 403 — нет доступа; 404 — объект не найден; 422 — неверные входные данные. Для завершения загрузки и повторной сдачи также возможен 409. Для S3 без конфигурации — 503. Конкретные применимые ошибки описаны в обработчиках.
+
+## POST /api/materials/{material_id}/upload
+
+Прямая серверная загрузка файла к материалу курса в S3.
+
+| Параметр | Где | Тип | Обязателен |
+|---|---|---|---|
+| `material_id` | path | uuid | Да |
+
+JSON-тело не передаётся.
 
 Успешный ответ: HTTP 201.
 

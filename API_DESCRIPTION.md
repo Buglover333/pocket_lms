@@ -66,6 +66,7 @@ SPA-сборка frontend раздаётся от корня (`GET /` и кли�
 | PATCH | `/api/update_group` | Update Group | 200 TeamResponse |
 | DELETE | `/api/delete_group` | Delete Group | 200 SuccessResponse |
 | POST | `/api/upload_file` | Upload File | 201 FileResponse |
+| POST | `/api/materials/{material_id}/upload` | Upload Material File | 201 FileResponse |
 | GET | `/api/get_file` | Get File | 200 FileResponse |
 | DELETE | `/api/delete_file` | Delete File | 200 SuccessResponse |
 | POST | `/api/create_file_upload` | Create File Upload | 201 FileUploadResponse |

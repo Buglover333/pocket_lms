@@ -26,7 +26,9 @@ from backend.services.file_validation import MAX_FILE_SIZE_BYTES
 
 # 25 MB max file payload + 1 MB headroom for multipart boundaries and form fields.
 MAX_MULTIPART_BODY_BYTES = MAX_FILE_SIZE_BYTES + 1024 * 1024
-_MULTIPART_SUBMIT_PATH_RE = re.compile(r"^/api/assignments/[^/]+/submit$")
+_MULTIPART_SUBMIT_PATH_RE = re.compile(
+    r"^/api/(?:assignments/[^/]+/submit|materials/[^/]+/upload)$"
+)
 _PAYLOAD_TOO_LARGE_BODY = json.dumps(
     {"detail": "Размер файла превышает 25 МБ"}, ensure_ascii=False
 ).encode("utf-8")

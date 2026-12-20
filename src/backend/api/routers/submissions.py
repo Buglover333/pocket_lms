@@ -399,20 +399,34 @@ async def get_submissions(
 @router.get(
     "/submissions/recent",
     response_model=list[RecentSubmissionItem],
+    responses={
+        200: {
+            "headers": {
+                "X-Total-Count": {
+                    "description": "Общее количество сдач до применения limit",
+                    "schema": {"type": "integer"},
+                }
+            }
+        }
+    },
 )
 async def get_recent_submissions(
+    response: Response,
     limit: int = Query(10, ge=1, le=50),
     only_ungraded: bool = Query(True),
     user: AuthUser = None,
     conn: Connection = None,
 ) -> list[dict[str, Any]]:
     """Лента последних сданных работ по всем опубликованным курсам преподавателя."""
-    return await methods.get_teacher_recent_submissions(
+    rows = await methods.get_teacher_recent_submissions(
         conn,
         user["id"],
         limit=limit,
         only_ungraded=only_ungraded,
     )
+    total = int(rows[0]["total_count"]) if rows and "total_count" in rows[0] else len(rows)
+    response.headers["X-Total-Count"] = str(total)
+    return [{k: v for k, v in row.items() if k != "total_count"} for row in rows]
 
 
 @router.get(
@@ -556,10 +570,15 @@ async def grade_submission(
         raise HTTPException(422, "Балл не может превышать максимум задания")
 
     grader_id = data.grader_id if (data.grader_id and user.get("is_admin")) else user["id"]
+    feedback = (
+        data.feedback
+        if "feedback" in data.model_fields_set
+        else submission.get("feedback")
+    )
     review_payload = SubmissionReviewRequest(
         status="graded",
         score=int(data.score),
-        feedback=data.feedback,
+        feedback=feedback,
         grader_id=grader_id,
     )
 

@@ -3522,6 +3522,14 @@
                   "title": "Response Get Recent Submissions Api Submissions Recent Get"
                 }
               }
+            },
+            "headers": {
+              "X-Total-Count": {
+                "description": "Общее количество сдач до применения limit",
+                "schema": {
+                  "type": "integer"
+                }
+              }
             }
           },
           "422": {
@@ -4533,6 +4541,95 @@
         ]
       }
     },
+    "/api/materials/{material_id}/upload": {
+      "post": {
+        "tags": [
+          "Файлы"
+        ],
+        "summary": "Upload Material File",
+        "description": "Прямая серверная загрузка файла к материалу курса в S3.",
+        "operationId": "upload_material_file_api_materials__material_id__upload_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "material_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Material Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_upload_material_file_api_materials__material_id__upload_post"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FileResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Неверный формат запроса",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Требуется авторизация",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Запрошены данные другого пользователя",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Пользователь не найден",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/get_file": {
       "get": {
         "tags": [
@@ -5308,6 +5405,33 @@
             },
             "type": "array",
             "title": "Targets"
+          },
+          "discipline_title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Discipline Title"
+          },
+          "role": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "owner",
+                  "teacher",
+                  "student"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Role"
           }
         },
         "type": "object",
@@ -5870,6 +5994,20 @@
         ],
         "title": "BlockAccount"
       },
+      "Body_upload_material_file_api_materials__material_id__upload_post": {
+        "properties": {
+          "file": {
+            "type": "string",
+            "contentMediaType": "application/octet-stream",
+            "title": "File"
+          }
+        },
+        "type": "object",
+        "required": [
+          "file"
+        ],
+        "title": "Body_upload_material_file_api_materials__material_id__upload_post"
+      },
       "Body_upload_submission_file_api_assignments__assignment_id__submit_post": {
         "properties": {
           "file": {
@@ -6123,6 +6261,28 @@
               }
             ],
             "title": "Score"
+          },
+          "submitted_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Submitted Count"
+          },
+          "ungraded_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ungraded Count"
           }
         },
         "type": "object",
@@ -6667,6 +6827,95 @@
           "author_last_name"
         ],
         "title": "CourseItem"
+      },
+      "CourseMaterialItem": {
+        "properties": {
+          "title": {
+            "type": "string",
+            "maxLength": 255,
+            "minLength": 1,
+            "title": "Title",
+            "description": "Тема занятия"
+          },
+          "order_index": {
+            "type": "integer",
+            "title": "Order Index",
+            "description": "Порядковый номер занятия",
+            "default": 0
+          },
+          "content_markdown": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Content Markdown",
+            "description": "Конспект лекции в Markdown"
+          },
+          "is_published": {
+            "type": "boolean",
+            "title": "Is Published",
+            "description": "Опубликован ли урок",
+            "default": true
+          },
+          "created_by": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created By"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "discipline_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Discipline Id"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "updated_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated At"
+          },
+          "files": {
+            "items": {
+              "$ref": "#/components/schemas/MaterialFileSummary"
+            },
+            "type": "array",
+            "title": "Files"
+          }
+        },
+        "type": "object",
+        "required": [
+          "title",
+          "id",
+          "discipline_id",
+          "created_at"
+        ],
+        "title": "CourseMaterialItem"
       },
       "CourseMemberResponse": {
         "properties": {
@@ -8106,11 +8355,70 @@
         ],
         "title": "MaterialDataResponse"
       },
+      "MaterialFileSummary": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "file_type": {
+            "type": "string",
+            "enum": [
+              "link",
+              "document",
+              "video",
+              "image",
+              "archive"
+            ],
+            "title": "File Type"
+          },
+          "file_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "File Name"
+          },
+          "mime_type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mime Type"
+          },
+          "size_bytes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Size Bytes"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "file_type"
+        ],
+        "title": "MaterialFileSummary"
+      },
       "MaterialsResponse": {
         "properties": {
           "items": {
             "items": {
-              "$ref": "#/components/schemas/LessonResponse"
+              "$ref": "#/components/schemas/CourseMaterialItem"
             },
             "type": "array",
             "title": "Items"
@@ -8680,6 +8988,155 @@
         ],
         "title": "SubmissionFileSummary"
       },
+      "SubmissionListItem": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "assignment_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Assignment Id"
+          },
+          "team_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Team Id"
+          },
+          "submitted_by": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Submitted By"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "draft",
+              "submitted",
+              "in_review",
+              "graded",
+              "returned"
+            ],
+            "title": "Status"
+          },
+          "attempt_number": {
+            "type": "integer",
+            "title": "Attempt Number"
+          },
+          "answer_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Answer Text"
+          },
+          "submitted_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Submitted At"
+          },
+          "is_late": {
+            "type": "boolean",
+            "title": "Is Late"
+          },
+          "updated_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated At"
+          },
+          "score": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Score"
+          },
+          "feedback": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Feedback"
+          },
+          "grader_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Grader Id"
+          },
+          "graded_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Graded At"
+          },
+          "files": {
+            "items": {
+              "$ref": "#/components/schemas/FileResponse"
+            },
+            "type": "array",
+            "title": "Files"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "assignment_id",
+          "team_id",
+          "submitted_by",
+          "status",
+          "attempt_number",
+          "answer_text",
+          "submitted_at",
+          "is_late",
+          "updated_at",
+          "score",
+          "feedback",
+          "grader_id",
+          "graded_at"
+        ],
+        "title": "SubmissionListItem"
+      },
       "SubmissionResponse": {
         "properties": {
           "id": {
@@ -8870,7 +9327,7 @@
         "properties": {
           "items": {
             "items": {
-              "$ref": "#/components/schemas/SubmissionResponse"
+              "$ref": "#/components/schemas/SubmissionListItem"
             },
             "type": "array",
             "title": "Items"

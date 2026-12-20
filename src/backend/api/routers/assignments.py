@@ -12,7 +12,12 @@ from backend.api.access import (
     course_access,
     material_access,
 )
-from backend.api.dependencies import AuthUser, Connection, check_is_teacher_or_admin
+from backend.api.dependencies import (
+    AuthUser,
+    Connection,
+    check_is_teacher_or_admin,
+    resolve_course_role,
+)
 from backend.api.errors import PROTECTED_ERRORS
 from backend.db import methods
 from backend.schemas.api import (
@@ -74,9 +79,29 @@ async def get_assignment_data(
     user: AuthUser = None,
     conn: Connection = None,
 ) -> dict[str, Any]:
-    assignment, _, staff = await assignment_access(conn, user, assignment_id)
+    assignment, material, staff = await assignment_access(conn, user, assignment_id)
     targets = await methods.get_assignment_targets(conn, assignment_id) if staff else []
-    return {"assignment": assignment, "targets": targets}
+    disc_id = assignment.get("discipline_id") or (
+        material["discipline_id"] if material else None
+    )
+    discipline_title: str | None = None
+    role: str | None = None
+    if disc_id is not None:
+        course = await methods.get_discipline_by_id(conn, disc_id)
+        if course is not None:
+            discipline_title = course.get("title")
+            role = await resolve_course_role(
+                conn,
+                user["id"],
+                disc_id,
+                course=course,
+            )
+    return {
+        "assignment": assignment,
+        "targets": targets,
+        "discipline_title": discipline_title,
+        "role": role,
+    }
 
 
 @router.post(

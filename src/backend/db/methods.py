@@ -623,11 +623,33 @@ async def get_lesson_by_id(
 async def get_lessons_by_discipline(
     conn: psycopg.AsyncConnection, discipline_id: UUID, only_published: bool = False
 ) -> list[dict]:
-    """Список уроков курса в порядке очередности."""
-    query = "SELECT * FROM lessons WHERE discipline_id = %s"
-    if only_published:
-        query += " AND is_published = TRUE"
-    query += " ORDER BY order_index ASC;"
+    """Список уроков курса в порядке очередности с готовыми файлами и ссылками."""
+    published_filter = " AND l.is_published = TRUE" if only_published else ""
+    query = f"""
+        SELECT l.*,
+               COALESCE(f.files, '[]'::json) AS files
+        FROM lessons l
+        LEFT JOIN LATERAL (
+            SELECT json_agg(
+                       json_build_object(
+                           'id', fl.id,
+                           'file_type', fl.file_type,
+                           'file_name', fl.file_name,
+                           'mime_type', fl.mime_type,
+                           'size_bytes', fl.size_bytes
+                       )
+                       ORDER BY fl.created_at ASC, fl.id ASC
+                   ) AS files
+            FROM files fl
+            WHERE fl.lesson_id = l.id
+              AND (
+                  COALESCE(fl.meta->>'storage', '') <> 's3'
+                  OR fl.meta->>'upload_status' = 'ready'
+              )
+        ) f ON TRUE
+        WHERE l.discipline_id = %s{published_filter}
+        ORDER BY l.order_index ASC, l.created_at ASC, l.id ASC;
+    """
 
     async with conn.cursor(row_factory=dict_row) as cur:
         await cur.execute(query, (discipline_id,))
@@ -735,16 +757,82 @@ async def get_assignments_by_discipline(
     lesson_id: UUID | None = None,
 ) -> list[dict]:
     """Список заданий курса (включая самостоятельные с lesson_id IS NULL) за один SQL-запрос."""
-    if staff or user_id is None:
+    if staff:
         query = """
             SELECT a.*,
                    NULL::uuid AS submission_id,
                    NULL::text AS submission_status,
-                   NULL::numeric AS score
+                   NULL::numeric AS score,
+                   COALESCE(counts.submitted_count, 0)::integer AS submitted_count,
+                   COALESCE(counts.ungraded_count, 0)::integer AS ungraded_count
             FROM assignments a
+            LEFT JOIN LATERAL (
+                SELECT COUNT(*) FILTER (
+                           WHERE s.status IN ('submitted', 'in_review', 'graded')
+                       ) AS submitted_count,
+                       COUNT(*) FILTER (
+                           WHERE s.status IN ('submitted', 'in_review')
+                             AND s.score IS NULL
+                       ) AS ungraded_count
+                FROM discipline_members dm
+                JOIN users u
+                  ON u.id = dm.user_id
+                 AND u.is_active = TRUE
+                LEFT JOIN LATERAL (
+                    SELECT sub.status, sub.score
+                    FROM submissions sub
+                    WHERE sub.assignment_id = a.id
+                      AND (
+                          sub.submitted_by = dm.user_id
+                          OR (
+                              a.is_team_work = TRUE
+                              AND dm.team_id IS NOT NULL
+                              AND sub.team_id = dm.team_id
+                              AND EXISTS (
+                                  SELECT 1
+                                  FROM teams t
+                                  WHERE t.id = dm.team_id
+                                    AND t.discipline_id = a.discipline_id
+                              )
+                          )
+                      )
+                    ORDER BY sub.attempt_number DESC, sub.submitted_at DESC, sub.id DESC
+                    LIMIT 1
+                ) s ON TRUE
+                WHERE dm.discipline_id = a.discipline_id
+                  AND dm.role = 'student'
+                  AND dm.status = 'active'
+                  AND (
+                      a.target_type <> 'selective'
+                      OR EXISTS (
+                          SELECT 1
+                          FROM assignment_targets atg
+                          WHERE atg.assignment_id = a.id
+                            AND atg.member_id = dm.id
+                      )
+                  )
+            ) counts ON TRUE
             WHERE a.discipline_id = %s
         """
         params: list[Any] = [discipline_id]
+        if lesson_id is not None:
+            query += " AND a.lesson_id = %s"
+            params.append(lesson_id)
+            query += " ORDER BY a.created_at ASC, a.id ASC;"
+        else:
+            query += " ORDER BY a.due_date ASC NULLS LAST, a.created_at ASC, a.id ASC;"
+    elif user_id is None:
+        query = """
+            SELECT a.*,
+                   NULL::uuid AS submission_id,
+                   NULL::text AS submission_status,
+                   NULL::numeric AS score,
+                   NULL::integer AS submitted_count,
+                   NULL::integer AS ungraded_count
+            FROM assignments a
+            WHERE a.discipline_id = %s
+        """
+        params = [discipline_id]
         if lesson_id is not None:
             query += " AND a.lesson_id = %s"
             params.append(lesson_id)
@@ -756,7 +844,9 @@ async def get_assignments_by_discipline(
             SELECT a.*,
                    s.id AS submission_id,
                    COALESCE(s.status, 'not_submitted') AS submission_status,
-                   s.score AS score
+                   s.score AS score,
+                   NULL::integer AS submitted_count,
+                   NULL::integer AS ungraded_count
             FROM assignments a
             LEFT JOIN lessons l ON l.id = a.lesson_id
             LEFT JOIN LATERAL (
@@ -1679,7 +1769,8 @@ async def get_teacher_recent_submissions(
                u.last_name AS student_last_name,
                ls.submitted_at,
                ls.is_late,
-               ls.status
+               ls.status,
+               COUNT(*) OVER() AS total_count
         FROM ranked_submissions ls
         JOIN discipline_members student_dm
           ON student_dm.discipline_id = ls.discipline_id
@@ -1748,9 +1839,35 @@ async def get_latest_student_submission(
 async def get_user_submissions(
     conn: psycopg.AsyncConnection, user_id: UUID, assignment_id: UUID
 ) -> list[dict]:
-    """История попыток сдачи конкретного студента по заданию."""
+    """История попыток сдачи конкретного студента по заданию с готовыми/внешними файлами."""
     query = """
-        SELECT s.* FROM submissions s
+        SELECT s.*,
+               COALESCE(f.files, '[]'::json) AS files
+        FROM submissions s
+        LEFT JOIN LATERAL (
+            SELECT json_agg(
+                       json_build_object(
+                           'id', fl.id,
+                           'uploader_id', fl.uploader_id,
+                           'lesson_id', fl.lesson_id,
+                           'submission_id', fl.submission_id,
+                           'file_type', fl.file_type,
+                           'url', fl.url,
+                           'file_name', fl.file_name,
+                           'size_bytes', fl.size_bytes,
+                           'mime_type', fl.mime_type,
+                           'meta', fl.meta,
+                           'created_at', fl.created_at
+                       )
+                       ORDER BY fl.created_at ASC, fl.id ASC
+                   ) AS files
+            FROM files fl
+            WHERE fl.submission_id = s.id
+              AND (
+                  COALESCE(fl.meta->>'storage', '') <> 's3'
+                  OR fl.meta->>'upload_status' = 'ready'
+              )
+        ) f ON TRUE
         WHERE s.assignment_id = %s AND (
             s.submitted_by = %s OR (
                 s.team_id IS NOT NULL AND EXISTS (

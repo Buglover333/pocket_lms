@@ -133,6 +133,8 @@ class AssignmentTargetProfileResponse(AssignmentTargetResponse):
 class AssignmentDataResponse(BaseModel):
     assignment: AssignmentResponse
     targets: list[AssignmentTargetProfileResponse]
+    discipline_title: str | None = None
+    role: MemberRole | None = None
 
 
 class CourseAssignmentItem(AssignmentResponse):
@@ -141,6 +143,8 @@ class CourseAssignmentItem(AssignmentResponse):
     submission_id: UUID | None = None
     submission_status: StudentSubmissionStatus | None = None
     score: int | float | None = None
+    submitted_count: int | None = None
+    ungraded_count: int | None = None
 
 
 class DeadlineItem(BaseModel):
@@ -273,7 +277,24 @@ class FileUploadRequest(BaseModel):
     submission_id: UUID | None = None
 
 
-from backend.schemas.data import FileResponse, LessonResponse, SubmissionResponse
+from backend.schemas.data import (
+    FileResponse,
+    FileType,
+    LessonResponse,
+    SubmissionResponse,
+)
+
+
+class MaterialFileSummary(BaseModel):
+    id: UUID
+    file_type: FileType
+    file_name: str | None = None
+    mime_type: str | None = None
+    size_bytes: int | None = None
+
+
+class CourseMaterialItem(LessonResponse):
+    files: list[MaterialFileSummary] = Field(default_factory=list)
 
 
 class MaterialDataResponse(BaseModel):
@@ -282,11 +303,15 @@ class MaterialDataResponse(BaseModel):
 
 
 class MaterialsResponse(BaseModel):
-    items: list[LessonResponse]
+    items: list[CourseMaterialItem]
+
+
+class SubmissionListItem(SubmissionResponse):
+    files: list[FileResponse] = Field(default_factory=list)
 
 
 class SubmissionsResponse(BaseModel):
-    items: list[SubmissionResponse]
+    items: list[SubmissionListItem]
 
 
 class SubmissionDataResponse(BaseModel):

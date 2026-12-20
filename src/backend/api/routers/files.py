@@ -1,10 +1,21 @@
 """Файлы и материалы."""
 
 from asyncio import to_thread
+import logging
 from typing import Annotated, Any
 from uuid import UUID, uuid4
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
+import psycopg
+from fastapi import (
+    APIRouter,
+    Depends,
+    File,
+    HTTPException,
+    Query,
+    Request,
+    UploadFile,
+    status,
+)
 from fastapi.responses import RedirectResponse, StreamingResponse
 
 from backend.api.access import file_access, material_access, submission_access
@@ -26,8 +37,11 @@ from backend.schemas.data import FileCreateRequest, FileResponse
 from backend.schemas.identity import SuccessResponse
 from backend.services.file_validation import (
     build_content_disposition,
+    validate_and_spool_upload,
     validate_file_metadata,
 )
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(tags=["Файлы"], responses=PROTECTED_ERRORS)
 
@@ -84,6 +98,107 @@ async def upload_file(
     await attachment_write_access(conn, user, data.lesson_id, data.submission_id)
     data = data.model_copy(update={"uploader_id": user["id"]})
     return await methods.create_file(conn, data)
+
+
+@router.post(
+    "/materials/{material_id}/upload",
+    response_model=FileResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+async def upload_material_file(
+    material_id: UUID,
+    request: Request,
+    user: ShortAuthUser,
+    file: UploadFile = File(...),
+) -> dict[str, Any]:
+    """Прямая серверная загрузка файла к материалу курса в S3."""
+    # Fast pre-check SELECT on a short-lived DB connection that closes BEFORE S3 I/O.
+    async with open_db_connection(request) as conn:
+        _, staff = await material_access(conn, user, material_id)
+        if not staff:
+            raise HTTPException(
+                status_code=403,
+                detail="Только преподаватель может прикреплять материал",
+            )
+
+    validated = await validate_and_spool_upload(file)
+    s3_key = f"lessons/{material_id}/{uuid4().hex}_{validated.safe_filename}"
+
+    try:
+        bucket = await to_thread(
+            storage.upload_fileobj,
+            s3_key,
+            validated.spool_file,
+            validated.mime_type,
+        )
+    finally:
+        validated.close()
+
+    file_req = FileCreateRequest(
+        uploader_id=user["id"],
+        lesson_id=material_id,
+        submission_id=None,
+        file_type=validated.file_type,
+        url=f"s3://{bucket}/{s3_key}",
+        file_name=validated.display_name,
+        size_bytes=validated.size_bytes,
+        mime_type=validated.mime_type,
+        meta={
+            "storage": "s3",
+            "bucket": bucket,
+            "key": s3_key,
+            "s3_key": s3_key,
+            "upload_status": "ready",
+        },
+    )
+
+    try:
+        async with open_db_connection(request) as conn:
+            try:
+                created = await methods.create_file(conn, file_req)
+                await methods.commit_transaction(conn)
+                return created
+            except Exception:
+                await methods.rollback_transaction(conn)
+                raise
+    except psycopg.errors.ForeignKeyViolation as exc:
+        await to_thread(
+            storage.delete_object_best_effort,
+            bucket,
+            s3_key,
+            context="orphan-material-missing",
+        )
+        raise HTTPException(status_code=404, detail="Материал не найден") from exc
+    except HTTPException:
+        await to_thread(
+            storage.delete_object_best_effort,
+            bucket,
+            s3_key,
+            context="orphan-material-http-error",
+        )
+        raise
+    except Exception as exc:
+        logger.exception(
+            "Database error while saving material file; cleaning up orphan S3 key=%s",
+            s3_key,
+        )
+        await to_thread(
+            storage.delete_object_best_effort,
+            bucket,
+            s3_key,
+            context="orphan-material-db-error",
+        )
+        raise HTTPException(
+            status_code=500,
+            detail="Не удалось сохранить файл материала, повторите попытку",
+        ) from exc
+    except BaseException:
+        storage.delete_object_best_effort(
+            bucket,
+            s3_key,
+            context="orphan-material-cancelled",
+        )
+        raise
 
 
 @router.get("/get_file", response_model=FileResponse)

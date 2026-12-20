@@ -1,5 +1,6 @@
 import { Link } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
+import { Brand } from '@/shared/ui/Brand';
 import { ROUTES } from '@/shared/config/routes';
 
 export interface DashboardHeaderProps {
@@ -14,25 +15,19 @@ export function DashboardHeader({
   onLogout,
 }: DashboardHeaderProps) {
   return (
-    <header className="border-b border-border bg-muted/40">
-      <div className="mx-auto flex min-h-16 w-full max-w-6xl items-center justify-between gap-4 px-6 py-3">
+    <header className="border-b bg-header">
+      <div className="mx-auto flex w-full max-w-[1440px] flex-wrap items-center justify-between gap-3 px-5 py-5 sm:px-8 sm:py-8">
         <Link
           to={ROUTES.DASHBOARD}
           className="inline-flex min-h-9 items-center gap-3 rounded-md outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
         >
-          <span
-            aria-hidden="true"
-            className="size-7 shrink-0 rounded-sm bg-muted-foreground/40"
-          />
-          <span className="text-base font-semibold text-foreground">
-            Учебное пространство
-          </span>
+          <Brand />
         </Link>
 
-        <div className="flex items-center gap-4">
+        <div className="flex min-w-0 items-center gap-3 sm:gap-5">
           {userFullName && (
             <span
-              className="max-w-48 truncate text-sm text-foreground sm:max-w-64"
+              className="max-w-40 truncate font-semibold sm:max-w-64"
               title={userFullName}
             >
               {userFullName}
@@ -41,6 +36,7 @@ export function DashboardHeader({
           <Button
             type="button"
             variant="outline"
+            className="h-10 bg-card font-semibold text-primary"
             disabled={isLoggingOut}
             onClick={onLogout}
           >

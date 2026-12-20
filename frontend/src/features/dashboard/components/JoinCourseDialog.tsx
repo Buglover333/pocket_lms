@@ -59,6 +59,11 @@ export function JoinCourseDialog({
       return;
     }
 
+    if (error?.alreadyMemberDisciplineId) {
+      handleOpenExistingCourse(error.alreadyMemberDisciplineId);
+      return;
+    }
+
     const trimmed = code.trim();
     if (!trimmed) {
       setError({ message: 'Введите инвайт-код.' });
@@ -95,14 +100,14 @@ export function JoinCourseDialog({
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogContent>
+      <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-lg sm:p-8">
         <form
           noValidate
           onSubmit={(event) => void handleSubmit(event)}
           className="space-y-5"
         >
           <DialogHeader>
-            <DialogTitle>Вступить по коду</DialogTitle>
+            <DialogTitle>Присоединиться по коду</DialogTitle>
             <DialogDescription className="sr-only">
               Введите 8-символьный инвайт-код курса или персональный код
               приглашения.
@@ -149,18 +154,6 @@ export function JoinCourseDialog({
                 >
                   {error.message}
                 </p>
-                {error.alreadyMemberDisciplineId && (
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={() =>
-                      handleOpenExistingCourse(error.alreadyMemberDisciplineId!)
-                    }
-                  >
-                    Открыть курс
-                  </Button>
-                )}
               </div>
             ) : (
               <p id={hintId} className="text-sm text-muted-foreground">
@@ -171,7 +164,9 @@ export function JoinCourseDialog({
 
           <DialogFooter>
             <Button type="submit" disabled={isSubmitting}>
-              {isSubmitting ? 'Вступление...' : 'Вступить'}
+              {error?.alreadyMemberDisciplineId
+                ? 'Открыть курс'
+                : isSubmitting ? 'Присоединение...' : 'Присоединиться'}
             </Button>
             <Button
               type="button"

@@ -40,7 +40,7 @@ export function LoginPage() {
         : undefined}
     >
       <form onSubmit={handleSubmit(onSubmit)} noValidate>
-        <fieldset className="min-w-0 space-y-5" disabled={isSubmitting}>
+        <fieldset className="min-w-0 space-y-3" disabled={isSubmitting}>
           <AuthField
             id="login-email"
             label="Email"
@@ -62,9 +62,9 @@ export function LoginPage() {
           />
           <p className="text-sm text-muted-foreground wrap-anywhere">
             Забыли пароль? Обратитесь к администратору
-            <span className="block font-medium text-foreground">alison.dl.333@gmail.com</span>
+            <span className="block">alison.dl.333@gmail.com</span>
           </p>
-          <Button type="submit" size="lg" className="w-full" disabled={isSubmitting}>
+          <Button type="submit" size="lg" className="mt-1 w-full font-semibold" disabled={isSubmitting}>
             {isSubmitting ? 'Входим…' : 'Войти'}
           </Button>
         </fieldset>

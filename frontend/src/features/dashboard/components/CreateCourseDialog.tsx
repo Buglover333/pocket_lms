@@ -194,7 +194,7 @@ export function CreateCourseDialog({
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogContent>
+      <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-lg sm:p-8">
         {createdCourse ? (
           <div ref={successContainerRef} className="space-y-5">
             <DialogHeader>
@@ -223,15 +223,15 @@ export function CreateCourseDialog({
             </div>
 
             <DialogFooter>
+              <Button type="button" onClick={handleOpenCreatedCourse}>
+                Открыть курс
+              </Button>
               <Button
                 type="button"
                 variant="outline"
                 onClick={() => void handleCopyCode()}
               >
                 {isCopied ? 'Скопировано' : 'Скопировать код'}
-              </Button>
-              <Button type="button" onClick={handleOpenCreatedCourse}>
-                Открыть курс
               </Button>
             </DialogFooter>
           </div>

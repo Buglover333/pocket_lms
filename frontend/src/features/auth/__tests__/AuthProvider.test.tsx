@@ -81,7 +81,7 @@ describe('AuthProvider startup session resolution & logout', () => {
     await user.click(screen.getByRole('button', { name: 'Выйти' }));
 
     await waitFor(() => {
-      expect(screen.getByText('Вход в Pocket LMS')).toBeInTheDocument();
+      expect(screen.getByText('Вход в Икс.Класс')).toBeInTheDocument();
     });
     expect(tokenStore.getAccessToken()).toBeNull();
   });
@@ -105,7 +105,7 @@ describe('AuthProvider startup session resolution & logout', () => {
     );
 
     await waitFor(() => {
-      expect(screen.getByText('Вход в Pocket LMS')).toBeInTheDocument();
+      expect(screen.getByText('Вход в Икс.Класс')).toBeInTheDocument();
     });
   });
 
@@ -190,7 +190,7 @@ describe('AuthProvider startup session resolution & logout', () => {
     await user.click(screen.getByRole('button', { name: 'Повторить выход' }));
 
     await waitFor(() => {
-      expect(screen.getByText('Вход в Pocket LMS')).toBeInTheDocument();
+      expect(screen.getByText('Вход в Икс.Класс')).toBeInTheDocument();
     });
     expect(tokenStore.getAccessToken()).toBeNull();
   });
@@ -258,7 +258,7 @@ describe('AuthProvider startup session resolution & logout', () => {
     await user.click(screen.getByRole('button', { name: 'Выйти' }));
 
     await waitFor(() => {
-      expect(screen.getByText('Вход в Pocket LMS')).toBeInTheDocument();
+      expect(screen.getByText('Вход в Икс.Класс')).toBeInTheDocument();
     });
     expect(logoutCalls).toBe(1);
     expect(refreshAttempt).toBe(2);
@@ -332,7 +332,7 @@ describe('AuthProvider startup session resolution & logout', () => {
     resolveLogout();
 
     await waitFor(() => {
-      expect(screen.getByText('Вход в Pocket LMS')).toBeInTheDocument();
+      expect(screen.getByText('Вход в Икс.Класс')).toBeInTheDocument();
     });
     expect(logoutCalls).toBe(1);
   });

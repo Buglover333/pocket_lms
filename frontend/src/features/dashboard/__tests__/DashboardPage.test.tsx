@@ -178,7 +178,8 @@ describe('DashboardPage', () => {
 
     renderDashboard();
 
-    expect(screen.getByText('Учебное пространство')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Икс.Класс' })).toBeInTheDocument();
+    expect(document.title).toBe('Мои курсы — Икс.Класс');
     expect(screen.getByText('Анна Орлова')).toBeInTheDocument();
     expect(
       screen.getByRole('heading', { level: 1, name: 'Мои курсы' }),
@@ -190,7 +191,7 @@ describe('DashboardPage', () => {
       screen.getByRole('button', { name: 'Создать курс' }),
     ).toBeInTheDocument();
     expect(
-      screen.getByRole('button', { name: 'Вступить по коду' }),
+      screen.getByRole('button', { name: 'Присоединиться по коду' }),
     ).toBeInTheDocument();
 
     // Verify all 3 requests started in parallel before courses resolved.
@@ -327,7 +328,7 @@ describe('DashboardPage', () => {
       screen.getAllByRole('button', { name: 'Создать курс' }),
     ).toHaveLength(1);
     expect(
-      screen.getAllByRole('button', { name: 'Вступить по коду' }),
+      screen.getAllByRole('button', { name: 'Присоединиться по коду' }),
     ).toHaveLength(1);
     expect(
       screen.queryByRole('heading', { level: 2, name: 'Ближайшие дедлайны' }),
@@ -360,7 +361,9 @@ describe('DashboardPage', () => {
     });
 
     const user = userEvent.setup();
-    await user.click(screen.getByRole('button', { name: 'Повторить' }));
+    const retry = screen.getByRole('button', { name: 'Повторить' });
+    expect(retry).toHaveAttribute('data-variant', 'outline');
+    await user.click(retry);
 
     await waitFor(() => {
       expect(screen.getByText('Базы данных')).toBeInTheDocument();
@@ -610,20 +613,20 @@ describe('DashboardPage', () => {
     });
 
     const user = userEvent.setup();
-    await user.click(screen.getByRole('button', { name: 'Вступить по коду' }));
+    await user.click(screen.getByRole('button', { name: 'Присоединиться по коду' }));
 
     const dialog = screen.getByRole('dialog');
     const input = within(dialog).getByLabelText('Инвайт-код');
     expect(within(dialog).getByText('8 символов')).toBeInTheDocument();
 
     // Empty submit shows inline error
-    await user.click(within(dialog).getByRole('button', { name: 'Вступить' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Присоединиться' }));
     expect(within(dialog).getByText('Введите инвайт-код.')).toBeInTheDocument();
     expect(input).toHaveAttribute('aria-invalid', 'true');
 
     // 403 closed course
     await user.type(input, '  k3h7m9xp  ');
-    await user.click(within(dialog).getByRole('button', { name: 'Вступить' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Присоединиться' }));
     await waitFor(() => {
       expect(
         within(dialog).getByText('Курс закрыт для вступления.'),
@@ -635,7 +638,7 @@ describe('DashboardPage', () => {
     // 404 not found
     await user.clear(input);
     await user.type(input, 'missing1');
-    await user.click(within(dialog).getByRole('button', { name: 'Вступить' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Присоединиться' }));
     await waitFor(() => {
       expect(
         within(dialog).getByText(
@@ -648,7 +651,7 @@ describe('DashboardPage', () => {
     const personalToken = 'PersonalToken_AbCdEfGhIjKlMnOpQrSt';
     await user.clear(input);
     await user.type(input, personalToken);
-    await user.click(within(dialog).getByRole('button', { name: 'Вступить' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Присоединиться' }));
 
     await waitFor(() => {
       expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
@@ -657,14 +660,14 @@ describe('DashboardPage', () => {
     expect(receivedCodes[2]).toBe(personalToken);
 
     // 409 already member shows inline Open Course button that navigates
-    await user.click(screen.getByRole('button', { name: 'Вступить по коду' }));
+    await user.click(screen.getByRole('button', { name: 'Присоединиться по коду' }));
     const secondDialog = screen.getByRole('dialog');
     await user.type(
       within(secondDialog).getByLabelText('Инвайт-код'),
       'already1',
     );
     await user.click(
-      within(secondDialog).getByRole('button', { name: 'Вступить' }),
+      within(secondDialog).getByRole('button', { name: 'Присоединиться' }),
     );
 
     await waitFor(() => {

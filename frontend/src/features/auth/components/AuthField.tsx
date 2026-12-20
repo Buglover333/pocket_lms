@@ -18,15 +18,15 @@ export function AuthField({
   const Icon = visible ? EyeOff : Eye;
 
   return (
-    <div className="min-w-0 space-y-2">
-      <label htmlFor={id} className="block text-sm font-medium">{label}</label>
+    <div className="min-w-0 space-y-1.5">
+      <label htmlFor={id} className="block text-sm font-semibold">{label}</label>
       <div className="relative">
         <Input
           {...input}
           required
           id={id}
           type={isPassword && visible ? 'text' : type}
-          className={isPassword ? 'h-10 pr-11' : 'h-10'}
+          className={isPassword ? 'h-10 bg-white pr-11 dark:bg-input/30' : 'h-10 bg-white dark:bg-input/30'}
           aria-invalid={Boolean(error)}
           aria-describedby={error || hint ? id + '-message' : undefined}
         />

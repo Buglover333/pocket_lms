@@ -43,7 +43,7 @@ function LoginLocationSpy() {
     ?.from?.pathname;
   return (
     <div>
-      <span>Вход в Pocket LMS</span>
+      <span>Вход в Икс.Класс</span>
       {fromPath && <span data-testid="redirect-from">{fromPath}</span>}
     </div>
   );
@@ -62,7 +62,7 @@ describe('ProtectedRoute & PublicOnlyRoute', () => {
       </MemoryRouter>,
     );
 
-    expect(screen.getByText('Вход в Pocket LMS')).toBeInTheDocument();
+    expect(screen.getByText('Вход в Икс.Класс')).toBeInTheDocument();
     expect(screen.getByTestId('redirect-from')).toHaveTextContent('/');
   });
 
@@ -76,7 +76,7 @@ describe('ProtectedRoute & PublicOnlyRoute', () => {
     );
 
     expect(screen.getByRole('status')).toHaveTextContent('Проверка сессии...');
-    expect(screen.queryByText('Вход в Pocket LMS')).not.toBeInTheDocument();
+    expect(screen.queryByText('Вход в Икс.Класс')).not.toBeInTheDocument();
   });
 
   it('allows authenticated users to access / and renders DashboardPage', () => {

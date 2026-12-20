@@ -46,8 +46,8 @@ export function RegisterPage() {
   return (
     <AuthLayout mode="register" error={errors.root?.server?.message}>
       <form onSubmit={handleSubmit(onSubmit)} noValidate>
-        <fieldset className="min-w-0 space-y-5" disabled={isSubmitting}>
-          <div className="grid gap-5 sm:grid-cols-2 sm:gap-4">
+        <fieldset className="min-w-0 space-y-3" disabled={isSubmitting}>
+          <div className="grid gap-3 sm:grid-cols-2">
             <AuthField
               id="register-first-name"
               label="Имя"
@@ -92,7 +92,7 @@ export function RegisterPage() {
             error={errors.password_confirm?.message}
             {...register('password_confirm')}
           />
-          <Button type="submit" size="lg" className="w-full" disabled={isSubmitting}>
+          <Button type="submit" size="lg" className="mt-1 w-full font-semibold" disabled={isSubmitting}>
             {isSubmitting ? 'Создаём аккаунт…' : 'Зарегистрироваться'}
           </Button>
         </fieldset>

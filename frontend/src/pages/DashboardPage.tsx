@@ -43,7 +43,7 @@ export function DashboardPage() {
   } = useDashboardData(user?.id);
 
   useEffect(() => {
-    document.title = 'Мои курсы — Учебное пространство';
+    document.title = 'Мои курсы — Икс.Класс';
   }, []);
 
   const userFullName = user
@@ -100,15 +100,17 @@ export function DashboardPage() {
 
   const courseActionButtons = (
     <>
-      <Button type="button" onClick={() => setIsCreateDialogOpen(true)}>
+      <Button type="button" size="lg" className="font-semibold" onClick={() => setIsCreateDialogOpen(true)}>
         Создать курс
       </Button>
       <Button
         type="button"
         variant="outline"
+        size="lg"
+        className="border-input bg-card font-semibold text-primary"
         onClick={() => setIsJoinDialogOpen(true)}
       >
-        Вступить по коду
+        Присоединиться по коду
       </Button>
     </>
   );
@@ -121,7 +123,7 @@ export function DashboardPage() {
         onLogout={() => void handleLogout()}
       />
 
-      <main className="mx-auto w-full max-w-6xl space-y-8 px-6 py-8">
+      <main className="mx-auto w-full max-w-[1440px] space-y-8 px-5 py-8 sm:px-9">
         {logoutError && (
           <Alert variant="destructive">
             <AlertDescription className="flex w-full flex-wrap items-center justify-between gap-3">
@@ -140,20 +142,20 @@ export function DashboardPage() {
         )}
 
         <div className="space-y-4">
-          <h1 className="text-3xl font-bold tracking-tight text-foreground">
+          <h1 className="text-3xl font-extrabold tracking-tight sm:text-4xl">
             Мои курсы
           </h1>
-          {!isEmptyCourses && (
-            <div className="flex flex-wrap items-center gap-3">
-              {courseActionButtons}
-            </div>
-          )}
+          <div className="flex flex-wrap items-center gap-3">
+            {courseActionButtons}
+          </div>
         </div>
 
         {courses.status === 'loading' && <DashboardSkeleton />}
 
         {courses.status === 'error' && (
           <ErrorState
+            retryVariant="outline"
+            className="pt-4 [&>div:first-child]:bg-card"
             headingLevel="h2"
             title="Не удалось загрузить курсы"
             description="Проверьте соединение и попробуйте ещё раз."
@@ -167,7 +169,7 @@ export function DashboardPage() {
             headingLevel="h2"
             title="У вас пока нет курсов"
             description="Создайте первый курс или вступите в существующий по коду."
-            actions={courseActionButtons}
+            className="pt-4 [&>div]:bg-card [&_h2]:text-2xl [&_h2]:font-bold [&_p]:text-base [&_p]:text-foreground"
           />
         )}
 

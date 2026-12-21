@@ -49,6 +49,10 @@ function InviteCode({ code }: { code: string }) {
 
 function CourseContent({ course, id }: { course: Course; id: string }) {
   const owner = course.role === 'owner';
+  const [activeTab, setActiveTab] = useState<'materials' | 'assignments'>(
+    'assignments',
+  );
+
   return (
     <>
       <div className="flex flex-wrap items-start justify-between gap-6">
@@ -69,10 +73,39 @@ function CourseContent({ course, id }: { course: Course; id: string }) {
           <InviteCode code={course.invite_code} />
         )}
       </div>
-      <div className="grid items-start gap-6 lg:grid-cols-2">
-        <CourseSection courseId={id} owner={owner} />
-        <CourseSection courseId={id} owner={owner} assignment />
+
+      <div
+        role="tablist"
+        aria-label="Разделы курса"
+        className="flex flex-wrap items-center gap-2"
+      >
+        <Button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'materials'}
+          variant={activeTab === 'materials' ? 'default' : 'outline'}
+          className={activeTab === 'materials' ? 'font-semibold' : 'bg-card font-semibold text-primary'}
+          onClick={() => setActiveTab('materials')}
+        >
+          Материалы
+        </Button>
+        <Button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'assignments'}
+          variant={activeTab === 'assignments' ? 'default' : 'outline'}
+          className={activeTab === 'assignments' ? 'font-semibold' : 'bg-card font-semibold text-primary'}
+          onClick={() => setActiveTab('assignments')}
+        >
+          Задания
+        </Button>
       </div>
+
+      {activeTab === 'materials' ? (
+        <CourseSection courseId={id} owner={owner} />
+      ) : (
+        <CourseSection courseId={id} owner={owner} assignment />
+      )}
     </>
   );
 }

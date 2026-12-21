@@ -30,6 +30,7 @@ export function DashboardPage() {
   const [logoutError, setLogoutError] = useState<string | null>(null);
   const [isCreateDialogOpen, setIsCreateDialogOpen] = useState(false);
   const [isJoinDialogOpen, setIsJoinDialogOpen] = useState(false);
+  const [roleTab, setRoleTab] = useState<'student' | 'teacher'>('student');
 
   const {
     courses,
@@ -141,7 +142,7 @@ export function DashboardPage() {
           </Alert>
         )}
 
-        <div className="space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-4">
           <h1 className="text-3xl font-extrabold tracking-tight sm:text-4xl">
             Мои курсы
           </h1>
@@ -149,6 +150,45 @@ export function DashboardPage() {
             {courseActionButtons}
           </div>
         </div>
+
+        {courses.status === 'success' &&
+          studentCourses.length > 0 &&
+          teacherCourses.length > 0 && (
+            <div
+              role="tablist"
+              aria-label="Фильтр ролей"
+              className="flex flex-wrap items-center gap-2"
+            >
+              <Button
+                type="button"
+                role="tab"
+                aria-selected={roleTab === 'student'}
+                variant={roleTab === 'student' ? 'default' : 'outline'}
+                className={
+                  roleTab === 'student'
+                    ? 'font-semibold'
+                    : 'bg-card font-semibold text-primary'
+                }
+                onClick={() => setRoleTab('student')}
+              >
+                Учусь
+              </Button>
+              <Button
+                type="button"
+                role="tab"
+                aria-selected={roleTab === 'teacher'}
+                variant={roleTab === 'teacher' ? 'default' : 'outline'}
+                className={
+                  roleTab === 'teacher'
+                    ? 'font-semibold'
+                    : 'bg-card font-semibold text-primary'
+                }
+                onClick={() => setRoleTab('teacher')}
+              >
+                Преподаю ({teacherCourses.length})
+              </Button>
+            </div>
+          )}
 
         {courses.status === 'loading' && <DashboardSkeleton />}
 
@@ -175,27 +215,27 @@ export function DashboardPage() {
 
         {courses.status === 'success' && courses.data.length > 0 && (
           <div className="space-y-8">
-            {studentCourses.length > 0 && (
-              <DeadlinesSection
-                state={deadlines}
-                onRetry={() => void refetchDeadlines()}
-              />
-            )}
+            {studentCourses.length > 0 &&
+              (teacherCourses.length === 0 || roleTab === 'student') && (
+                <>
+                  <DeadlinesSection
+                    state={deadlines}
+                    onRetry={() => void refetchDeadlines()}
+                  />
+                  <CoursesSection title="Учусь" courses={studentCourses} />
+                </>
+              )}
 
-            {teacherCourses.length > 0 && (
-              <RecentSubmissionsSection
-                state={recentSubmissions}
-                onRetry={() => void refetchRecentSubmissions()}
-              />
-            )}
-
-            {studentCourses.length > 0 && (
-              <CoursesSection title="Учусь" courses={studentCourses} />
-            )}
-
-            {teacherCourses.length > 0 && (
-              <CoursesSection title="Преподаю" courses={teacherCourses} />
-            )}
+            {teacherCourses.length > 0 &&
+              (studentCourses.length === 0 || roleTab === 'teacher') && (
+                <>
+                  <RecentSubmissionsSection
+                    state={recentSubmissions}
+                    onRetry={() => void refetchRecentSubmissions()}
+                  />
+                  <CoursesSection title="Преподаю" courses={teacherCourses} />
+                </>
+              )}
           </div>
         )}
       </main>

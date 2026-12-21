@@ -7,6 +7,7 @@ import { getCourse } from '@/features/course/api';
 import {
   downloadSubmissionFile,
   getAssignmentData,
+  getAssignmentStudentSubmissions,
   getSubmissionData,
   getSubmissions,
   uploadSubmission,
@@ -16,8 +17,11 @@ import { AssignmentError } from '@/features/assignment/components/AssignmentErro
 import { AssignmentSkeleton } from '@/features/assignment/components/AssignmentSkeleton';
 import { StudentCommentsCard } from '@/features/assignment/components/StudentCommentsCard';
 import { StudentWorkCard } from '@/features/assignment/components/StudentWorkCard';
+import { TeacherGradingView } from '@/features/assignment/components/TeacherGradingView';
 import type {
   AssignmentResponse,
+  AssignmentRole,
+  AssignmentStudentSubmissionItem,
   SubmissionFileResponse,
   SubmissionResponse,
 } from '@/features/assignment/types';
@@ -42,6 +46,10 @@ export function AssignmentPage() {
 
   const [assignment, setAssignment] = useState<AssignmentResponse | null>(null);
   const [disciplineTitle, setDisciplineTitle] = useState<string | null>(null);
+  const [courseRole, setCourseRole] = useState<AssignmentRole | null>(null);
+  const [teacherStudents, setTeacherStudents] = useState<
+    AssignmentStudentSubmissionItem[]
+  >([]);
   const [submission, setSubmission] = useState<SubmissionResponse | null>(null);
   const [submittedFiles, setSubmittedFiles] = useState<
     SubmissionFileResponse[]
@@ -84,44 +92,63 @@ export function AssignmentPage() {
         setAssignment(data.assignment);
 
         let resolvedTitle = data.discipline_title ?? null;
-        if (!resolvedTitle && data.assignment.discipline_id) {
+        let resolvedRole: AssignmentRole | null = data.role ?? null;
+        if ((!resolvedTitle || !resolvedRole) && data.assignment.discipline_id) {
           try {
             const course = await getCourse(
               data.assignment.discipline_id,
               controller.signal,
             );
-            resolvedTitle = course.title;
+            if (!resolvedTitle) resolvedTitle = course.title;
+            if (!resolvedRole) {
+              resolvedRole = (course.role as AssignmentRole) ?? null;
+            }
           } catch {
-            // Non-fatal fallback for breadcrumb
+            // Non-fatal fallback for breadcrumb/role
           }
         }
         setDisciplineTitle(resolvedTitle);
+        setCourseRole(resolvedRole);
 
-        try {
-          const subsResp = await getSubmissions(
+        const isTeacher =
+          resolvedRole === 'owner' || resolvedRole === 'teacher';
+
+        if (isTeacher) {
+          const studentList = await getAssignmentStudentSubmissions(
             assignmentId,
             controller.signal,
           );
-          const ownSub =
-            subsResp.items.find((item) => item.submitted_by === user?.id) ??
-            subsResp.items[0] ??
-            null;
-
-          if (ownSub) {
-            const detail = await getSubmissionData(
-              ownSub.id,
+          setTeacherStudents(studentList);
+          setSubmission(null);
+          setSubmittedFiles([]);
+        } else {
+          setTeacherStudents([]);
+          try {
+            const subsResp = await getSubmissions(
+              assignmentId,
               controller.signal,
             );
-            setSubmission(detail.submission);
-            setSubmittedFiles(detail.files ?? []);
-          } else {
+            const ownSub =
+              subsResp.items.find((item) => item.submitted_by === user?.id) ??
+              subsResp.items[0] ??
+              null;
+
+            if (ownSub) {
+              const detail = await getSubmissionData(
+                ownSub.id,
+                controller.signal,
+              );
+              setSubmission(detail.submission);
+              setSubmittedFiles(detail.files ?? []);
+            } else {
+              setSubmission(null);
+              setSubmittedFiles([]);
+            }
+          } catch (subErr) {
+            if (axios.isCancel(subErr)) throw subErr;
             setSubmission(null);
             setSubmittedFiles([]);
           }
-        } catch (subErr) {
-          if (axios.isCancel(subErr)) throw subErr;
-          setSubmission(null);
-          setSubmittedFiles([]);
         }
 
         setLoadStatus('success');
@@ -278,40 +305,54 @@ export function AssignmentPage() {
               </p>
             </header>
 
-            <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-[minmax(0,1.45fr)_minmax(340px,1fr)]">
-              <AssignmentDescriptionCard
-                descriptionMarkdown={assignment.description_markdown}
+            {courseRole === 'owner' || courseRole === 'teacher' ? (
+              <TeacherGradingView
+                assignment={assignment}
+                students={teacherStudents}
+                onStudentUpdated={(updated) => {
+                  setTeacherStudents((prev) =>
+                    prev.map((item) =>
+                      item.user_id === updated.user_id ? updated : item,
+                    ),
+                  );
+                }}
               />
-
-              <div className="space-y-6">
-                <StudentWorkCard
-                  maxScore={assignment.max_score}
-                  submission={submission}
-                  submittedFiles={submittedFiles}
-                  selectedFile={selectedFile}
-                  isFileTooLarge={isFileTooLarge}
-                  isUploading={isUploading}
-                  uploadProgress={uploadProgress}
-                  submitError={submitError}
-                  isNetworkError={isNetworkError}
-                  isDownloadingId={isDownloadingId}
-                  downloadError={downloadError}
-                  onFileSelect={handleFileSelect}
-                  onSubmit={handleSubmit}
-                  onDownload={handleDownload}
+            ) : (
+              <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-[minmax(0,1.45fr)_minmax(340px,1fr)]">
+                <AssignmentDescriptionCard
+                  descriptionMarkdown={assignment.description_markdown}
                 />
 
-                <StudentCommentsCard
-                  studentName={userFullName}
-                  draftAnswerText={draftAnswerText}
-                  submittedAnswerText={submission?.answer_text ?? null}
-                  feedback={submission?.feedback ?? null}
-                  isGraded={isGraded}
-                  isDisabled={isUploading}
-                  onDraftChange={setDraftAnswerText}
-                />
+                <div className="space-y-6">
+                  <StudentWorkCard
+                    maxScore={assignment.max_score}
+                    submission={submission}
+                    submittedFiles={submittedFiles}
+                    selectedFile={selectedFile}
+                    isFileTooLarge={isFileTooLarge}
+                    isUploading={isUploading}
+                    uploadProgress={uploadProgress}
+                    submitError={submitError}
+                    isNetworkError={isNetworkError}
+                    isDownloadingId={isDownloadingId}
+                    downloadError={downloadError}
+                    onFileSelect={handleFileSelect}
+                    onSubmit={handleSubmit}
+                    onDownload={handleDownload}
+                  />
+
+                  <StudentCommentsCard
+                    studentName={userFullName}
+                    draftAnswerText={draftAnswerText}
+                    submittedAnswerText={submission?.answer_text ?? null}
+                    feedback={submission?.feedback ?? null}
+                    isGraded={isGraded}
+                    isDisabled={isUploading}
+                    onDraftChange={setDraftAnswerText}
+                  />
+                </div>
               </div>
-            </div>
+            )}
           </div>
         )}
       </main>

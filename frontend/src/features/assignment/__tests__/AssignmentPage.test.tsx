@@ -7,8 +7,10 @@ import { AssignmentPage } from '@/pages/AssignmentPage';
 import {
   downloadSubmissionFile,
   getAssignmentData,
+  getAssignmentStudentSubmissions,
   getSubmissionData,
   getSubmissions,
+  gradeSubmission,
   uploadSubmission,
 } from '@/features/assignment/api';
 import { getCourse } from '@/features/course/api';
@@ -23,8 +25,10 @@ vi.mock('@/features/auth/AuthContext', () => ({
 
 vi.mock('@/features/assignment/api', () => ({
   getAssignmentData: vi.fn(),
+  getAssignmentStudentSubmissions: vi.fn(),
   getSubmissions: vi.fn(),
   getSubmissionData: vi.fn(),
+  gradeSubmission: vi.fn(),
   uploadSubmission: vi.fn(),
   downloadSubmissionFile: vi.fn(),
 }));
@@ -34,8 +38,10 @@ vi.mock('@/features/course/api', () => ({
 }));
 
 const mockedGetAssignmentData = vi.mocked(getAssignmentData);
+const mockedGetTeacherSubmissions = vi.mocked(getAssignmentStudentSubmissions);
 const mockedGetSubmissions = vi.mocked(getSubmissions);
 const mockedGetSubmissionData = vi.mocked(getSubmissionData);
+const mockedGradeSubmission = vi.mocked(gradeSubmission);
 const mockedUploadSubmission = vi.mocked(uploadSubmission);
 const mockedDownloadFile = vi.mocked(downloadSubmissionFile);
 const mockedGetCourse = vi.mocked(getCourse);
@@ -252,5 +258,188 @@ describe('AssignmentPage', () => {
 
     renderPage();
     expect(await screen.findByText(/403|доступ/i)).toBeInTheDocument();
+  });
+});
+
+describe('AssignmentPage (Teacher Step 5)', () => {
+  const teacherStudents = [
+    {
+      user_id: 's-user-1',
+      first_name: 'Иван',
+      last_name: 'Петров',
+      middle_name: null,
+      email: 'ivan@example.com',
+      status: 'submitted' as const,
+      submission_id: 'sub-1',
+      submitted_at: '2026-12-10T11:32:00Z',
+      is_late: true,
+      score: null,
+      feedback: null,
+      graded_at: null,
+      file: {
+        file_id: 'f-1',
+        file_name: 'petrov_lab3.zip',
+        size_bytes: 102400,
+        mime_type: 'application/zip',
+        download_url: '/api/files/f-1/download',
+      },
+    },
+    {
+      user_id: 's-user-2',
+      first_name: 'Мария',
+      last_name: 'Сидорова',
+      middle_name: null,
+      email: 'maria@example.com',
+      status: 'not_submitted' as const,
+      submission_id: null,
+      submitted_at: null,
+      is_late: false,
+      score: null,
+      feedback: null,
+      graded_at: null,
+      file: null,
+    },
+  ];
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockedGetCourse.mockResolvedValue({ title: 'Базы данных', role: 'teacher' });
+    mockedGetAssignmentData.mockResolvedValue({
+      assignment: baseAssignment,
+      targets: [],
+      discipline_title: 'Базы данных',
+      role: 'teacher',
+    });
+    mockedGetTeacherSubmissions.mockResolvedValue(teacherStudents);
+    mockedGetSubmissionData.mockResolvedValue({
+      submission: {
+        id: 'sub-1',
+        assignment_id: 'a1',
+        team_id: null,
+        submitted_by: 's-user-1',
+        status: 'submitted',
+        attempt_number: 1,
+        answer_text: 'Решение лабораторной.',
+        submitted_at: '2026-12-10T11:32:00Z',
+        is_late: true,
+        updated_at: null,
+        score: null,
+        feedback: null,
+        grader_id: null,
+        graded_at: null,
+      },
+      files: [],
+    });
+  });
+
+  it('shows empty state when course has no students', async () => {
+    mockedGetTeacherSubmissions.mockResolvedValueOnce([]);
+    renderPage();
+
+    expect(await screen.findByText('Пока нет работ')).toBeInTheDocument();
+  });
+
+  it('expands full assignment description on toggle click', async () => {
+    renderPage();
+    const toggle = await screen.findByRole('button', {
+      name: 'Показать полное условие +',
+    });
+    expect(screen.queryByText('Критерии оценивания')).not.toBeInTheDocument();
+
+    await userEvent.click(toggle);
+    expect(screen.getByText('Критерии оценивания')).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: 'Скрыть полное условие −' }),
+    ).toBeInTheDocument();
+  });
+
+  it('switches students and disables grading for not_submitted', async () => {
+    renderPage();
+    await screen.findByText('Решение лабораторной.');
+
+    await userEvent.click(
+      screen.getByRole('button', { name: /Петров Иван/i }),
+    );
+    await userEvent.click(
+      screen.getByRole('button', { name: /Сидорова Мария/i }),
+    );
+
+    expect(await screen.findByText('Работа ещё не сдана')).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: 'Сохранить оценку' }),
+    ).toBeDisabled();
+  });
+
+  it('validates score range 0..max_score', async () => {
+    renderPage();
+    const scoreInput = await screen.findByLabelText(/Балл/);
+    await userEvent.clear(scoreInput);
+    await userEvent.type(scoreInput, '150');
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Сохранить оценку' }),
+    );
+
+    expect(
+      screen.getByText('Балл должен быть в диапазоне от 0 до 100.'),
+    ).toBeInTheDocument();
+    expect(mockedGradeSubmission).not.toHaveBeenCalled();
+  });
+
+  it('saves grade with feedback and shows confirmation', async () => {
+    mockedGradeSubmission.mockResolvedValueOnce({
+      id: 'sub-1',
+      assignment_id: 'a1',
+      team_id: null,
+      submitted_by: 's-user-1',
+      status: 'graded',
+      attempt_number: 1,
+      answer_text: 'Решение лабораторной.',
+      submitted_at: '2026-12-10T11:32:00Z',
+      is_late: true,
+      updated_at: null,
+      score: 95,
+      feedback: 'Отличная работа!',
+      grader_id: 'u1',
+      graded_at: '2026-12-11T10:00:00Z',
+    });
+
+    renderPage();
+    const scoreInput = await screen.findByLabelText(/Балл/);
+    const feedbackInput = screen.getByLabelText('Комментарий к оценке');
+
+    await userEvent.type(scoreInput, '95');
+    await userEvent.type(feedbackInput, 'Отличная работа!');
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Сохранить оценку' }),
+    );
+
+    expect(
+      await screen.findByText('Оценка и комментарий сохранены.'),
+    ).toBeInTheDocument();
+    expect(mockedGradeSubmission).toHaveBeenCalledWith('sub-1', {
+      score: 95,
+      feedback: 'Отличная работа!',
+    });
+  });
+
+  it('preserves score and feedback on save failure and allows retry', async () => {
+    mockedGradeSubmission.mockRejectedValueOnce(new Error('save failed'));
+
+    renderPage();
+    const scoreInput = await screen.findByLabelText(/Балл/);
+    const feedbackInput = screen.getByLabelText('Комментарий к оценке');
+
+    await userEvent.type(scoreInput, '88');
+    await userEvent.type(feedbackInput, 'Проверить третий запрос');
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Сохранить оценку' }),
+    );
+
+    expect(
+      await screen.findByText(/Не удалось сохранить оценку/),
+    ).toBeInTheDocument();
+    expect(scoreInput).toHaveValue(88);
+    expect(feedbackInput).toHaveValue('Проверить третий запрос');
+    expect(screen.getByRole('button', { name: 'Повторить' })).toBeEnabled();
   });
 });

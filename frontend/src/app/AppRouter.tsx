@@ -1,7 +1,7 @@
 import { Route, Routes } from 'react-router-dom';
 import { ProtectedRoute } from '@/features/auth/ProtectedRoute';
 import { PublicOnlyRoute } from '@/features/auth/PublicOnlyRoute';
-import { AssignmentPlaceholderPage } from '@/pages/AssignmentPlaceholderPage';
+import { AssignmentPage } from '@/pages/AssignmentPage';
 import { CoursePlaceholderPage } from '@/pages/CoursePlaceholderPage';
 import { DashboardPage } from '@/pages/DashboardPage';
 import { ForbiddenPage } from '@/pages/ForbiddenPage';
@@ -24,10 +24,7 @@ export function AppRouter() {
       <Route element={<ProtectedRoute />}>
         <Route path={ROUTES.DASHBOARD} element={<DashboardPage />} />
         <Route path={ROUTES.COURSE} element={<CoursePlaceholderPage />} />
-        <Route
-          path={ROUTES.ASSIGNMENT}
-          element={<AssignmentPlaceholderPage />}
-        />
+        <Route path={ROUTES.ASSIGNMENT} element={<AssignmentPage />} />
       </Route>
 
       <Route path={ROUTES.FORBIDDEN} element={<ForbiddenPage />} />

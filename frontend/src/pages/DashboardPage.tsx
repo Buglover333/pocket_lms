@@ -171,7 +171,7 @@ export function DashboardPage() {
                 }
                 onClick={() => setRoleTab('student')}
               >
-                Учусь
+                Учусь ({studentCourses.length})
               </Button>
               <Button
                 type="button"

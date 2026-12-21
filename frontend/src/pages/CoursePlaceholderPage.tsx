@@ -102,9 +102,9 @@ function CourseContent({ course, id }: { course: Course; id: string }) {
       </div>
 
       {activeTab === 'materials' ? (
-        <CourseSection courseId={id} owner={owner} />
+        <CourseSection key="materials" courseId={id} owner={owner} />
       ) : (
-        <CourseSection courseId={id} owner={owner} assignment />
+        <CourseSection key="assignments" courseId={id} owner={owner} assignment />
       )}
     </>
   );

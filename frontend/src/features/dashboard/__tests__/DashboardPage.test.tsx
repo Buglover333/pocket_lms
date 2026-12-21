@@ -321,7 +321,7 @@ describe('DashboardPage', () => {
 
     expect(
       screen.getByText(
-        'Создайте первый курс или вступите в существующий по коду.',
+        'Создайте первый курс или присоединитесь к существующему по коду.',
       ),
     ).toBeInTheDocument();
     expect(

@@ -1,12 +1,13 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { ArrowLeft, BookOpen, Copy } from 'lucide-react';
+import { ArrowLeft, Copy } from 'lucide-react';
 import { z } from 'zod';
 import { Button } from '@/components/ui/button';
 import { getCourse, type Course } from '@/features/course/api';
 import { CourseSection } from '@/features/course/CourseSection';
 import { Resource } from '@/features/course/Resource';
 import { ROUTES } from '@/shared/config/routes';
+import { Brand } from '@/shared/ui/Brand';
 
 const roles = {
   owner: 'Владелец',
@@ -78,14 +79,21 @@ function CourseContent({ course, id }: { course: Course; id: string }) {
 
 export function CoursePlaceholderPage() {
   const { courseId = '' } = useParams();
+
+  useEffect(() => {
+    document.title = 'Икс.Класс';
+  }, []);
+
   return (
     <>
       <header className="border-b bg-header">
         <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-3 px-5 py-5 sm:px-9 sm:py-8">
-          <span className="flex items-center gap-3 text-xl font-bold">
-            <BookOpen className="size-8 text-primary" aria-hidden />
-            Икс.Класс
-          </span>
+          <Link
+            to={ROUTES.DASHBOARD}
+            className="inline-flex min-h-9 items-center gap-3 rounded-md outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+          >
+            <Brand />
+          </Link>
           <Button asChild variant="outline" className="bg-card">
             <Link to={ROUTES.DASHBOARD}>
               <ArrowLeft />
@@ -96,7 +104,43 @@ export function CoursePlaceholderPage() {
       </header>
       <main className="mx-auto grid max-w-[1440px] gap-8 px-5 py-8 wrap-anywhere sm:px-9">
         {z.guid().safeParse(courseId).success ? (
-          <Resource key={courseId} id={courseId} load={getCourse} label="курс">
+          <Resource
+            key={courseId}
+            id={courseId}
+            load={getCourse}
+            label="курс"
+            renderError={(status) => {
+              if (status === 403) {
+                return (
+                  <div className="mx-auto w-full max-w-sm space-y-4 rounded-lg border bg-card p-6 text-center">
+                    <h1 className="text-2xl font-semibold">403 — Нет доступа</h1>
+                    <p className="text-sm text-muted-foreground">
+                      У вас недостаточно прав для просмотра этого курса.
+                    </p>
+                    <Button asChild className="w-full">
+                      <Link to={ROUTES.DASHBOARD}>Вернуться на главную</Link>
+                    </Button>
+                  </div>
+                );
+              }
+              if (status === 404) {
+                return (
+                  <div className="mx-auto w-full max-w-sm space-y-4 rounded-lg border bg-card p-6 text-center">
+                    <h1 className="text-2xl font-semibold">
+                      404 — Курс не найден
+                    </h1>
+                    <p className="text-sm text-muted-foreground">
+                      Запрошенный курс не существует или был удалён.
+                    </p>
+                    <Button asChild className="w-full">
+                      <Link to={ROUTES.DASHBOARD}>Вернуться на главную</Link>
+                    </Button>
+                  </div>
+                );
+              }
+              return null;
+            }}
+          >
             {(course) => <CourseContent course={course} id={courseId} />}
           </Resource>
         ) : (

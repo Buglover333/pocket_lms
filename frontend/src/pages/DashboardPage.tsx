@@ -168,7 +168,7 @@ export function DashboardPage() {
           <EmptyState
             headingLevel="h2"
             title="У вас пока нет курсов"
-            description="Создайте первый курс или вступите в существующий по коду."
+            description="Создайте первый курс или присоединитесь к существующему по коду."
             className="pt-4 [&>div]:bg-card [&_h2]:text-2xl [&_h2]:font-bold [&_p]:text-base [&_p]:text-foreground"
           />
         )}

@@ -99,7 +99,7 @@ export function CourseSection({ courseId, owner, assignment = false }: Props) {
         )}
       </div>
       {revision > 0 && (
-        <p key={revision} role="status" className="mb-3 text-sm text-success">
+        <p role="status" className="mb-3 text-sm text-success">
           {assignment ? 'Задание создано' : 'Материал создан'}
         </p>
       )}

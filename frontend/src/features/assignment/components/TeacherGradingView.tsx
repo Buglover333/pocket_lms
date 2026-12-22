@@ -179,7 +179,16 @@ export function TeacherGradingView({
     return () => controller.abort();
   }, [selectedSubmissionId]);
 
+  const activeSubmissionIdRef = useRef<string | null>(selectedSubmissionId);
+  useEffect(() => {
+    activeSubmissionIdRef.current = selectedSubmissionId;
+  }, [selectedSubmissionId]);
+
   const handleSelectStudent = (item: AssignmentStudentSubmissionItem) => {
+    if (item.user_id === selectedUserId) {
+      setIsStudentMenuOpen(false);
+      return;
+    }
     setSelectedUserId(item.user_id);
     setIsStudentMenuOpen(false);
     setScoreError(null);
@@ -212,16 +221,19 @@ export function TeacherGradingView({
       return;
     }
 
-    const raw = scoreInput.trim().replace(',', '.');
-    if (raw === '') {
-      setScoreError(`Введите балл от 0 до ${maxAllowedScore}.`);
-      setSaveState('idle');
-      return;
-    }
+    const targetStudent = selectedStudent;
+    const targetSubmissionId = selectedStudent.submission_id;
 
+    const raw = scoreInput.trim().replace(',', '.');
     const parsed = Number(raw);
-    if (!Number.isFinite(parsed) || parsed < 0 || parsed > maxAllowedScore) {
-      setScoreError(`Балл должен быть в диапазоне от 0 до ${maxAllowedScore}.`);
+    if (
+      raw === '' ||
+      !Number.isFinite(parsed) ||
+      !Number.isInteger(parsed) ||
+      parsed < 0 ||
+      parsed > maxAllowedScore
+    ) {
+      setScoreError(`Введите целое число от 0 до ${maxAllowedScore}`);
       setSaveState('idle');
       return;
     }
@@ -233,25 +245,30 @@ export function TeacherGradingView({
     try {
       // Always send current feedback so backend never wipes existing comment.
       const feedbackValue = feedbackInput.trim() === '' ? null : feedbackInput;
-      const updated = await gradeSubmission(selectedStudent.submission_id, {
+      const updated = await gradeSubmission(targetSubmissionId, {
         score: parsed,
         feedback: feedbackValue,
       });
 
-      setSubmissionDetail(updated);
-      setSaveState('saved');
       onStudentUpdated({
-        ...selectedStudent,
+        ...targetStudent,
         status: updated.status,
         score: updated.score,
         feedback: updated.feedback,
         graded_at: updated.graded_at,
       });
+
+      if (activeSubmissionIdRef.current === targetSubmissionId) {
+        setSubmissionDetail(updated);
+        setSaveState('saved');
+      }
     } catch {
-      setSaveState('error');
-      setSaveErrorMessage(
-        'Не удалось сохранить оценку. Введённые данные сохранены — попробуйте ещё раз.',
-      );
+      if (activeSubmissionIdRef.current === targetSubmissionId) {
+        setSaveState('error');
+        setSaveErrorMessage(
+          'Не удалось сохранить оценку. Введённые данные сохранены — попробуйте ещё раз.',
+        );
+      }
     }
   };
 

@@ -432,7 +432,7 @@ describe('AssignmentPage (Teacher Step 5)', () => {
     );
 
     expect(
-      screen.getByText('Балл должен быть в диапазоне от 0 до 100.'),
+      screen.getByText('Введите целое число от 0 до 100'),
     ).toBeInTheDocument();
     expect(mockedGradeSubmission).not.toHaveBeenCalled();
   });
@@ -493,5 +493,86 @@ describe('AssignmentPage (Teacher Step 5)', () => {
     expect(scoreInput).toHaveValue(88);
     expect(feedbackInput).toHaveValue('Проверить третий запрос');
     expect(screen.getByRole('button', { name: 'Повторить' })).toBeEnabled();
+  });
+
+  it('rejects decimal, negative, and out-of-range scores without calling API', async () => {
+    renderPage();
+    const scoreInput = await screen.findByLabelText(/Балл/);
+    const saveBtn = screen.getByRole('button', { name: 'Сохранить оценку' });
+
+    for (const invalid of ['9.5', '-1', '101']) {
+      await userEvent.clear(scoreInput);
+      await userEvent.type(scoreInput, invalid);
+      await userEvent.click(saveBtn);
+      expect(
+        await screen.findByText('Введите целое число от 0 до 100'),
+      ).toBeInTheDocument();
+    }
+
+    expect(mockedGradeSubmission).not.toHaveBeenCalled();
+  });
+
+  it('does not reset draft score and feedback when re-selecting current student', async () => {
+    renderPage();
+    const scoreInput = await screen.findByLabelText(/Балл/);
+    const feedbackInput = screen.getByLabelText('Комментарий к оценке');
+
+    await userEvent.type(scoreInput, '77');
+    await userEvent.type(feedbackInput, 'Черновик комментария');
+
+    await userEvent.click(
+      screen.getByRole('button', { name: /Петров Иван/i }),
+    );
+    const options = screen.getAllByRole('button', { name: /Петров Иван/i });
+    await userEvent.click(options[options.length - 1]);
+
+    expect(scoreInput).toHaveValue(77);
+    expect(feedbackInput).toHaveValue('Черновик комментария');
+  });
+
+  it('does not show saved confirmation on another student when save resolves late', async () => {
+    let resolveSave!: (value: unknown) => void;
+    const savePromise = new Promise((resolve) => {
+      resolveSave = resolve;
+    });
+    mockedGradeSubmission.mockReturnValueOnce(savePromise as never);
+
+    renderPage();
+    const scoreInput = await screen.findByLabelText(/Балл/);
+    await userEvent.type(scoreInput, '91');
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Сохранить оценку' }),
+    );
+
+    await userEvent.click(
+      screen.getByRole('button', { name: /Петров Иван/i }),
+    );
+    await userEvent.click(
+      screen.getByRole('button', { name: /Сидорова Мария/i }),
+    );
+
+    resolveSave({
+      id: 'sub-1',
+      assignment_id: 'a1',
+      team_id: null,
+      submitted_by: 's-user-1',
+      status: 'graded',
+      attempt_number: 1,
+      answer_text: 'Ответ первого студента',
+      submitted_at: '2026-12-10T11:32:00Z',
+      is_late: true,
+      updated_at: null,
+      score: 91,
+      feedback: null,
+      grader_id: 'u1',
+      graded_at: '2026-12-11T10:00:00Z',
+    });
+
+    await waitFor(() => {
+      expect(mockedGradeSubmission).toHaveBeenCalledTimes(1);
+    });
+    expect(
+      screen.queryByText('Оценка и комментарий сохранены.'),
+    ).not.toBeInTheDocument();
   });
 });

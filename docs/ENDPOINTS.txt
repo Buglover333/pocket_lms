@@ -2,6 +2,7 @@
 
 POST /api/register — Register
 POST /api/auth — Authenticate
+POST /api/demo/start — Запустить демо-сессию без регистрации
 POST /api/auth/refresh — Обновить вход на текущем устройстве
 POST /api/auth/logout — Выйти на текущем устройстве
 GET /api/auth/sessions — Посмотреть свои активные устройства
@@ -38,6 +39,8 @@ PATCH /api/update_assignment — Update Assignment
 DELETE /api/delete_assignment — Delete Assignment
 GET /api/get_calendar — Get Calendar
 GET /api/deadlines — Get Deadlines
+GET /api/assignments/{assignment_id}/students/{student_id}/comments — Последние 50 сообщений по заданию в порядке отправки
+POST /api/assignments/{assignment_id}/students/{student_id}/comments — Отправить сообщение по заданию независимо от сдачи и оценки
 POST /api/submit_work — Submit Work
 POST /api/assignments/{assignment_id}/submit — Upload Submission File
 POST /api/resubmit_work — Resubmit Work

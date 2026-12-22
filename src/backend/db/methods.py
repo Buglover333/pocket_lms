@@ -763,11 +763,13 @@ async def get_assignments_by_discipline(
                    NULL::uuid AS submission_id,
                    NULL::text AS submission_status,
                    NULL::numeric AS score,
+                   counts.student_count,
                    COALESCE(counts.submitted_count, 0)::integer AS submitted_count,
                    COALESCE(counts.ungraded_count, 0)::integer AS ungraded_count
             FROM assignments a
             LEFT JOIN LATERAL (
-                SELECT COUNT(*) FILTER (
+                SELECT COUNT(*)::integer AS student_count,
+                       COUNT(*) FILTER (
                            WHERE s.status IN ('submitted', 'in_review', 'graded')
                        ) AS submitted_count,
                        COUNT(*) FILTER (
@@ -2080,3 +2082,58 @@ async def can_view_profile_avatar(conn, file_id, viewer_id):
         ):
             return True
     return False
+
+
+async def is_assignment_student(conn, assignment_id, discipline_id, student_id):
+    cur = await conn.execute(
+        """
+        SELECT 1 FROM discipline_members dm
+        JOIN users u ON u.id = dm.user_id AND u.is_active
+        JOIN assignments a ON a.id = %s
+        WHERE dm.discipline_id = %s AND dm.user_id = %s
+          AND dm.role = 'student' AND dm.status = 'active'
+          AND (a.target_type = 'all' OR EXISTS (
+              SELECT 1 FROM assignment_targets t
+              WHERE t.assignment_id = a.id AND t.member_id = dm.id
+          ))
+        """,
+        (assignment_id, discipline_id, student_id),
+    )
+    return await cur.fetchone() is not None
+
+
+async def get_assignment_comments(conn, assignment_id, student_id, before):
+    cur = await conn.execute(
+        """
+        SELECT c.id, c.author_id, u.first_name, u.last_name, c.body, c.created_at
+        FROM assignment_comments c JOIN users u ON u.id = c.author_id
+        WHERE c.assignment_id = %s AND c.student_id = %s
+          AND (%s::bigint IS NULL OR c.id < %s)
+        ORDER BY c.id DESC LIMIT 50
+        """,
+        (assignment_id, student_id, before, before),
+    )
+    return list(reversed(await cur.fetchall()))
+
+
+async def add_assignment_comment(conn, assignment_id, student_id, author_id, data):
+    # A retry after a lost response must not send a second message.
+    params = (assignment_id, student_id, author_id, data.request_id)
+    await conn.execute(
+        """
+        INSERT INTO assignment_comments
+            (assignment_id, student_id, author_id, request_id, body)
+        VALUES (%s, %s, %s, %s, %s) ON CONFLICT DO NOTHING
+        """,
+        (*params, data.body),
+    )
+    cur = await conn.execute(
+        """
+        SELECT c.id, c.author_id, u.first_name, u.last_name, c.body, c.created_at
+        FROM assignment_comments c JOIN users u ON u.id = c.author_id
+        WHERE c.assignment_id = %s AND c.student_id = %s
+          AND c.author_id = %s AND c.request_id = %s
+        """,
+        params,
+    )
+    return await cur.fetchone()

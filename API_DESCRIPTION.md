@@ -14,6 +14,7 @@ SPA-сборка frontend раздаётся от корня (`GET /` и кли�
 |---|---|---|---|
 | POST | `/api/register` | Register | 201 UserPublicBase |
 | POST | `/api/auth` | Authenticate | 200 AuthResponse |
+| POST | `/api/demo/start` | Запустить демо-сессию без регистрации | 200 AuthResponse |
 | POST | `/api/auth/refresh` | Обновить вход на текущем устройстве | 200 AuthResponse |
 | POST | `/api/auth/logout` | Выйти на текущем устройстве | 200 SuccessResponse |
 | GET | `/api/auth/sessions` | Посмотреть свои активные устройства | 200 SessionList |
@@ -50,6 +51,8 @@ SPA-сборка frontend раздаётся от корня (`GET /` и кли�
 | DELETE | `/api/delete_assignment` | Delete Assignment | 200 SuccessResponse |
 | GET | `/api/get_calendar` | Get Calendar | 200 object |
 | GET | `/api/deadlines` | Get Deadlines | 200 array<DeadlineItem> |
+| GET | `/api/assignments/{assignment_id}/students/{student_id}/comments` | Последние 50 сообщений по заданию в порядке отправки | 200 array<AssignmentComment> |
+| POST | `/api/assignments/{assignment_id}/students/{student_id}/comments` | Отправить сообщение по заданию независимо от сдачи и оценки | 201 AssignmentComment |
 | POST | `/api/submit_work` | Submit Work | 201 SubmissionResponse |
 | POST | `/api/assignments/{assignment_id}/submit` | Upload Submission File | 201 SubmissionDataResponse |
 | POST | `/api/resubmit_work` | Resubmit Work | 200 SubmissionResponse |

@@ -1,7 +1,10 @@
 import { apiClient } from '@/shared/api/http';
 import type {
   AssignmentDataResponse,
+  AssignmentStudentSubmissionItem,
+  GradeSubmissionPayload,
   SubmissionDataResponse,
+  SubmissionResponse,
   SubmissionsResponse,
 } from '@/features/assignment/types';
 
@@ -98,4 +101,29 @@ export async function downloadSubmissionFile(
   anchor.click();
   anchor.remove();
   URL.revokeObjectURL(blobUrl);
+}
+
+export async function getAssignmentStudentSubmissions(
+  assignmentId: string,
+  signal: AbortSignal,
+): Promise<AssignmentStudentSubmissionItem[]> {
+  const { data } = await apiClient.get<AssignmentStudentSubmissionItem[]>(
+    `/assignments/${encodeURIComponent(assignmentId)}/submissions`,
+    { signal },
+  );
+  return data;
+}
+
+export async function gradeSubmission(
+  submissionId: string,
+  payload: GradeSubmissionPayload,
+): Promise<SubmissionResponse> {
+  const { data } = await apiClient.post<SubmissionResponse>(
+    '/grade_submission',
+    payload,
+    {
+      params: { submission_id: submissionId },
+    },
+  );
+  return data;
 }

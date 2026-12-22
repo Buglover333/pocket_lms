@@ -70,3 +70,32 @@ export interface SubmissionDataResponse {
   submission: SubmissionResponse;
   files: SubmissionFileResponse[];
 }
+
+export interface AssignmentStudentSubmissionFile {
+  file_id: string;
+  file_name: string | null;
+  size_bytes: number | null;
+  mime_type: string | null;
+  download_url: string;
+}
+
+export interface AssignmentStudentSubmissionItem {
+  user_id: string;
+  first_name: string;
+  last_name: string;
+  middle_name: string | null;
+  email: string;
+  status: SubmissionStatus | 'not_submitted';
+  submission_id: string | null;
+  submitted_at: string | null;
+  is_late: boolean;
+  score: number | null;
+  feedback: string | null;
+  graded_at: string | null;
+  file: AssignmentStudentSubmissionFile | null;
+}
+
+export interface GradeSubmissionPayload {
+  score: number;
+  feedback: string | null;
+}

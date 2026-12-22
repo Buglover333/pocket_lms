@@ -30,6 +30,7 @@ from backend.db import identity, methods
 from backend.schemas.api import (
     AuthRequest,
     AuthResponse,
+    DemoStartRequest,
     ErrorResponse,
     RegisterResponse,
 )
@@ -122,6 +123,71 @@ async def authenticate(
     )
     set_refresh_cookie(response, raw)
     await identity.event(conn, user["id"], "login", session["id"])
+    return token_response(session)
+
+
+_DEMO_ACCOUNTS: dict[Literal["teacher", "student"], dict[str, str]] = {
+    "teacher": {
+        "email_env": "DEMO_TEACHER_EMAIL",
+        "default_email": "demo.teacher@pocket-lms.local",
+        "first_name": "Демо",
+        "last_name": "Преподаватель",
+        "device_name": "Демо (преподаватель)",
+    },
+    "student": {
+        "email_env": "DEMO_STUDENT_EMAIL",
+        "default_email": "demo.student@pocket-lms.local",
+        "first_name": "Демо",
+        "last_name": "Студент",
+        "device_name": "Демо (студент)",
+    },
+}
+
+
+@router.post(
+    "/demo/start",
+    response_model=AuthResponse,
+    summary="Запустить демо-сессию без регистрации",
+    description="Создаёт или использует существующий демо-аккаунт для выбранной роли (teacher | student), выставляет HttpOnly refresh cookie и возвращает access_token.",
+)
+async def demo_start(
+    data: DemoStartRequest,
+    conn: Connection,
+    request: Request,
+    response: Response,
+) -> dict[str, Any]:
+    ensure_token_configuration()
+    await throttle("demo-ip:" + client_key(request), 100)
+
+    meta = _DEMO_ACCOUNTS[data.role]
+    demo_email = os.getenv(meta["email_env"], meta["default_email"]).strip().lower()
+    user = await identity.credentials_for_update(conn, demo_email)
+    if user is None:
+        random_hash = await run_in_threadpool(hash_password, secrets.token_urlsafe(32))
+        try:
+            user = await methods.create_user(
+                conn,
+                UserCreate(
+                    email=demo_email,
+                    password_hash=random_hash,
+                    first_name=meta["first_name"],
+                    last_name=meta["last_name"],
+                ),
+            )
+        except psycopg.errors.UniqueViolation:
+            user = await identity.credentials_for_update(conn, demo_email)
+            if user is None:
+                raise HTTPException(
+                    status_code=503,
+                    detail="Не удалось подготовить демо-аккаунт. Попробуйте ещё раз.",
+                ) from None
+
+    raw = secrets.token_urlsafe(32)
+    session = await identity.create_session(
+        conn, user["id"], secret_digest(raw), meta["device_name"]
+    )
+    set_refresh_cookie(response, raw)
+    await identity.event(conn, user["id"], "demo_login", session["id"])
     return token_response(session)
 
 

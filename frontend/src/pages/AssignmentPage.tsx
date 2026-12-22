@@ -38,6 +38,7 @@ export function AssignmentPage() {
   const [isLoggingOut, setIsLoggingOut] = useState(false);
 
   const [loadStatus, setLoadStatus] = useState<LoadStatus>('loading');
+  const [loadErrorMessage, setLoadErrorMessage] = useState<string | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
 
   const [assignment, setAssignment] = useState<AssignmentResponse | null>(null);
@@ -97,6 +98,8 @@ export function AssignmentPage() {
         }
         setDisciplineTitle(resolvedTitle);
 
+        setLoadErrorMessage(null);
+
         try {
           const subsResp = await getSubmissions(
             assignmentId,
@@ -122,6 +125,9 @@ export function AssignmentPage() {
           if (axios.isCancel(subErr)) throw subErr;
           setSubmission(null);
           setSubmittedFiles([]);
+          setLoadErrorMessage('Не удалось загрузить информацию о работе');
+          setLoadStatus('error');
+          return;
         }
 
         setLoadStatus('success');
@@ -260,7 +266,9 @@ export function AssignmentPage() {
 
         {loadStatus === 'error' && (
           <AssignmentError
+            message={loadErrorMessage ?? undefined}
             onRetry={() => {
+              setLoadErrorMessage(null);
               setLoadStatus('loading');
               setReloadKey((k) => k + 1);
             }}

@@ -65,6 +65,12 @@ class AuthRequest(BaseModel):
         return value.lower()
 
 
+class DemoStartRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    role: Literal["teacher", "student"]
+
+
 class AuthResponse(BaseModel):
     access_token: str
     token_type: Literal["bearer"] = "bearer"

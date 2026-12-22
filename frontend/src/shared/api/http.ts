@@ -28,6 +28,7 @@ const NON_REFRESHABLE_PATHS = new Set([
   '/auth/refresh',
   '/register',
   '/auth/reset_password',
+  '/demo/start',
 ]);
 
 export function extractEndpointPath(url?: string, baseURL?: string): string {

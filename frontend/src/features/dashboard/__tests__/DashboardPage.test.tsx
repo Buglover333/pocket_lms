@@ -229,14 +229,15 @@ describe('DashboardPage', () => {
       .map((heading) => heading.textContent);
     expect(sectionHeadings).toEqual([
       'Ближайшие дедлайны',
-      'Новые сданные работы',
       'Учусь',
-      'Преподаю',
     ]);
 
     expect(
       screen.getByRole('link', { name: /Лабораторная № 3\. Запросы SQL/ }),
     ).toHaveAttribute('href', '/assignments/asgn-sql-3');
+    await userEvent.click(screen.getByRole('tab', {name: /Преподаю/}));
+    expect(screen.getAllByRole('heading', { level: 2 }).map(h => h.textContent))
+      .toEqual(['Новые сданные работы', 'Преподаю']);
     expect(
       screen.getByRole('link', { name: /Мария Лебедева · Практика № 2/ }),
     ).toHaveAttribute('href', '/assignments/asgn-algo-2?submission=sub-1');
@@ -400,20 +401,13 @@ describe('DashboardPage', () => {
 
     await waitFor(() => {
       expect(screen.getByText('Базы данных')).toBeInTheDocument();
-      expect(screen.getByText('Основы алгоритмов')).toBeInTheDocument();
       expect(
         screen.getByText('Не удалось загрузить дедлайны'),
-      ).toBeInTheDocument();
-      expect(
-        screen.getByText('Не удалось загрузить сданные работы'),
       ).toBeInTheDocument();
     });
 
     const user = userEvent.setup();
-    const retryButtons = screen.getAllByRole('button', { name: 'Повторить' });
-    expect(retryButtons).toHaveLength(2);
-
-    await user.click(retryButtons[0]);
+    await user.click(screen.getByRole('button', {name:'Повторить'}));
     await waitFor(() => {
       expect(
         screen.getByText('Лабораторная № 3. Запросы SQL'),
@@ -421,7 +415,9 @@ describe('DashboardPage', () => {
     });
     expect(deadlineCalls).toBe(2);
     expect(submissionCalls).toBe(1);
-
+    await user.click(screen.getByRole('tab', {name: /Преподаю/}));
+    expect(screen.getByText('Основы алгоритмов')).toBeVisible();
+    expect(screen.getByText('Не удалось загрузить сданные работы')).toBeVisible();
     await user.click(screen.getByRole('button', { name: 'Повторить' }));
     await waitFor(() => {
       expect(

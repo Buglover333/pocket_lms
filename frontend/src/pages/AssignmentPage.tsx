@@ -15,7 +15,7 @@ import {
 import { AssignmentDescriptionCard } from '@/features/assignment/components/AssignmentDescriptionCard';
 import { AssignmentError } from '@/features/assignment/components/AssignmentError';
 import { AssignmentSkeleton } from '@/features/assignment/components/AssignmentSkeleton';
-import { StudentCommentsCard } from '@/features/assignment/components/StudentCommentsCard';
+import { AssignmentComments } from '@/features/assignment/components/AssignmentComments';
 import { StudentWorkCard } from '@/features/assignment/components/StudentWorkCard';
 import { TeacherGradingView } from '@/features/assignment/components/TeacherGradingView';
 import type {
@@ -39,6 +39,23 @@ type LoadStatus = 'loading' | 'success' | 'error' | 'forbidden' | 'not_found';
 export function AssignmentPage() {
   const { assignmentId = '' } = useParams();
   const { user, logout } = useAuth();
+  return (
+    <AssignmentContent
+      key={assignmentId + ':' + user?.id}
+      assignmentId={assignmentId}
+      logout={logout}
+      user={user}
+    />
+  );
+}
+
+function AssignmentContent({
+  assignmentId,
+  logout,
+  user,
+}: Pick<ReturnType<typeof useAuth>, 'logout' | 'user'> & {
+  assignmentId: string;
+}) {
   const [isLoggingOut, setIsLoggingOut] = useState(false);
 
   const [loadStatus, setLoadStatus] = useState<LoadStatus>('loading');
@@ -57,7 +74,6 @@ export function AssignmentPage() {
   >([]);
 
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
-  const [draftAnswerText, setDraftAnswerText] = useState('');
   const [isFileTooLarge, setIsFileTooLarge] = useState(false);
 
   const [isUploading, setIsUploading] = useState(false);
@@ -94,7 +110,10 @@ export function AssignmentPage() {
 
         let resolvedTitle = data.discipline_title ?? null;
         let resolvedRole: AssignmentRole | null = data.role ?? null;
-        if ((!resolvedTitle || !resolvedRole) && data.assignment.discipline_id) {
+        if (
+          (!resolvedTitle || !resolvedRole) &&
+          data.assignment.discipline_id
+        ) {
           try {
             const course = await getCourse(
               data.assignment.discipline_id,
@@ -210,14 +229,12 @@ export function AssignmentPage() {
       const result = await uploadSubmission(
         assignmentId,
         selectedFile,
-        draftAnswerText,
         (percent) => setUploadProgress(percent),
       );
       setUploadProgress(100);
       setSubmission(result.submission);
       setSubmittedFiles(result.files ?? []);
       setSelectedFile(null);
-      setDraftAnswerText('');
       setIsFileTooLarge(false);
     } catch (err) {
       const mapped = mapSubmitError(err);
@@ -226,7 +243,7 @@ export function AssignmentPage() {
     } finally {
       setIsUploading(false);
     }
-  }, [assignmentId, draftAnswerText, isFileTooLarge, isUploading, selectedFile]);
+  }, [assignmentId, isFileTooLarge, isUploading, selectedFile]);
 
   const handleDownload = useCallback(async (file: SubmissionFileResponse) => {
     setDownloadError(null);
@@ -252,8 +269,7 @@ export function AssignmentPage() {
     ? `/courses/${assignment.discipline_id}`
     : ROUTES.DASHBOARD;
 
-  const isGraded =
-    submission?.status === 'graded' || submission?.score != null;
+  const teacher = courseRole === 'owner' || courseRole === 'teacher';
 
   return (
     <div className="min-h-screen bg-background">
@@ -263,10 +279,12 @@ export function AssignmentPage() {
         onLogout={handleLogout}
       />
 
-      <main className="mx-auto w-full max-w-[1440px] px-5 py-8 sm:px-8 sm:py-10">
+      <main
+        className={`mx-auto w-full max-w-[1440px] px-5 py-8 wrap-anywhere ${teacher ? 'sm:px-9 sm:pt-[33px] sm:pb-9' : 'sm:pl-11 sm:pr-11 xl:pr-[66px] sm:py-10'}`}
+      >
         <nav
           aria-label="Хлебные крошки"
-          className="mb-6 flex flex-wrap items-center gap-2 text-sm font-medium text-muted-foreground"
+          className={`flex flex-wrap items-center gap-2 text-[15px] font-medium text-muted-foreground ${teacher ? 'mb-2' : 'mb-9'}`}
         >
           <Link
             to={ROUTES.DASHBOARD}
@@ -303,17 +321,17 @@ export function AssignmentPage() {
         )}
 
         {loadStatus === 'success' && assignment && (
-          <div className="space-y-6">
-            <header className="space-y-3">
-              <h1 className="text-[32px] font-bold leading-tight text-foreground sm:text-[36px]">
+          <div className={teacher ? 'space-y-2.5' : 'space-y-9'}>
+            <header className={teacher ? 'space-y-2.5' : 'space-y-9'}>
+              <h1 className="text-[32px] font-bold leading-tight text-foreground sm:text-[36px] tracking-tight">
                 {assignment.title}
               </h1>
-              <p className="text-base font-medium text-muted-foreground">
+              <p className="text-[17px] font-medium text-muted-foreground">
                 {formatAssignmentDeadline(assignment.due_date)}
               </p>
             </header>
 
-            {courseRole === 'owner' || courseRole === 'teacher' ? (
+            {teacher ? (
               <TeacherGradingView
                 assignment={assignment}
                 students={teacherStudents}
@@ -326,12 +344,12 @@ export function AssignmentPage() {
                 }}
               />
             ) : (
-              <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-[minmax(0,1.45fr)_minmax(340px,1fr)]">
+              <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-[minmax(0,1.37fr)_minmax(340px,1fr)]">
                 <AssignmentDescriptionCard
                   descriptionMarkdown={assignment.description_markdown}
                 />
 
-                <div className="space-y-6">
+                <div className="min-w-0 space-y-4">
                   <StudentWorkCard
                     maxScore={assignment.max_score}
                     submission={submission}
@@ -349,15 +367,15 @@ export function AssignmentPage() {
                     onDownload={handleDownload}
                   />
 
-                  <StudentCommentsCard
-                    studentName={userFullName}
-                    draftAnswerText={draftAnswerText}
-                    submittedAnswerText={submission?.answer_text ?? null}
-                    feedback={submission?.feedback ?? null}
-                    isGraded={isGraded}
-                    isDisabled={isUploading}
-                    onDraftChange={setDraftAnswerText}
-                  />
+                  {user && (
+                    <AssignmentComments
+                      assignmentId={assignmentId}
+                      studentId={user.id}
+                      studentName={userFullName}
+                      answer={submission?.answer_text}
+                      feedback={submission?.feedback}
+                    />
+                  )}
                 </div>
               </div>
             )}

@@ -33,9 +33,10 @@ export function CreateDialog({ courseId, assignment, onCreated }: Props) {
     const value = (name: string) => String(form.get(name) ?? '').trim();
     const title = value('title');
     const description = value('description');
+    const criteria = value('criteria');
     const due = value('due');
     if (!title || (assignment && !description)) {
-      setError(!title ? 'Введите название.' : 'Добавьте описание и критерии.');
+      setError(!title ? 'Введите название.' : 'Добавьте описание задания.');
       return;
     }
     setBusy(true);
@@ -45,7 +46,9 @@ export function CreateDialog({ courseId, assignment, onCreated }: Props) {
       if (assignment) {
         await createAssignment({
           ...common,
-          description_markdown: description,
+          description_markdown: criteria
+            ? [description, '## Критерии оценивания', criteria].join('\n\n')
+            : description,
           due_date: due ? new Date(due).toISOString() : null,
         });
       } else {
@@ -97,9 +100,19 @@ export function CreateDialog({ courseId, assignment, onCreated }: Props) {
             <Input required name="title" maxLength={255} />
           </label>
           <label className="grid gap-2 text-sm">
-            {assignment ? 'Описание и критерии' : 'Текст материала'}
+            {assignment ? 'Описание задания' : 'Текст материала'}
             <Textarea name="description" rows={5} required={assignment} />
           </label>
+          {assignment && (
+            <label className="grid gap-2 text-sm">
+              Критерии оценивания (необязательно)
+              <Textarea
+                name="criteria"
+                rows={3}
+                placeholder="Например, верные результаты — 60 баллов"
+              />
+            </label>
+          )}
           {assignment && (
             <label className="grid gap-2 text-sm">
               Дедлайн (местное время, необязательно)

@@ -4,6 +4,8 @@ export interface Course {
   title: string;
   description?: string | null;
   role?: 'owner' | 'teacher' | 'student' | null;
+  author_first_name?: string;
+  author_last_name?: string;
   invite_code?: string | null;
 }
 
@@ -11,6 +13,11 @@ export interface Material {
   id: string;
   title: string;
   content_markdown?: string | null;
+  files?: Array<{
+    file_type: string;
+    mime_type?: string | null;
+    file_name?: string | null;
+  }>;
 }
 
 interface MaterialData {
@@ -21,6 +28,12 @@ interface MaterialData {
 export interface Assignment {
   id: string;
   title: string;
+  max_score?: number;
+  score?: number | null;
+  submission_status?: string | null;
+  submitted_count?: number | null;
+  student_count?: number | null;
+  ungraded_count?: number | null;
   due_date?: string | null;
 }
 

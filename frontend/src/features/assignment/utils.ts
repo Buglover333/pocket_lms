@@ -1,3 +1,4 @@
+import { formatDeadlineDate } from '@/features/dashboard/utils/dateFormat';
 import axios from 'axios';
 import type { ApiErrorResponse } from '@/shared/api/types';
 
@@ -59,11 +60,10 @@ const RU_DATE_TIME = new Intl.DateTimeFormat('ru-RU', {
   minute: '2-digit',
 });
 
-export function formatAssignmentDeadline(iso: string | null | undefined): string {
-  if (!iso) return 'Без срока сдачи';
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return 'Без срока сдачи';
-  return `До ${RU_DATE_TIME.format(date).replace(' в ', ', ')}`;
+export function formatAssignmentDeadline(
+  iso: string | null | undefined,
+): string {
+  return (iso && formatDeadlineDate(iso)) || 'Без срока сдачи';
 }
 
 export function formatSubmittedAt(iso: string | null | undefined): string {
@@ -74,10 +74,7 @@ export function formatSubmittedAt(iso: string | null | undefined): string {
 }
 
 export function getInitials(fullName: string): string {
-  const parts = fullName
-    .trim()
-    .split(/\s+/)
-    .filter(Boolean);
+  const parts = fullName.trim().split(/\s+/).filter(Boolean);
   if (parts.length === 0) return 'С';
   if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
   return `${parts[0][0] ?? ''}${parts[1][0] ?? ''}`.toUpperCase();

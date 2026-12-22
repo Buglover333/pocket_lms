@@ -3,6 +3,7 @@ import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { AxiosError, AxiosHeaders } from 'axios';
+import { sendComment } from '../comments';
 import { AssignmentPage } from '@/pages/AssignmentPage';
 import {
   downloadSubmissionFile,
@@ -15,6 +16,12 @@ import {
 } from '@/features/assignment/api';
 import { getCourse } from '@/features/course/api';
 import { splitDescriptionMarkdown } from '@/features/assignment/utils';
+
+vi.mock('../comments', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../comments')>()),
+  readComments: vi.fn().mockResolvedValue([]),
+  sendComment: vi.fn().mockRejectedValue(new Error('offline')),
+}));
 
 vi.mock('@/features/auth/AuthContext', () => ({
   useAuth: () => ({
@@ -61,9 +68,9 @@ const baseAssignment = {
   updated_at: null,
 };
 
-function renderPage() {
+function renderPage(path = '/assignments/a1') {
   return render(
-    <MemoryRouter initialEntries={['/assignments/a1']}>
+    <MemoryRouter initialEntries={[path]}>
       <Routes>
         <Route path="/assignments/:assignmentId" element={<AssignmentPage />} />
         <Route path="/" element={<div>Дашборд</div>} />
@@ -74,7 +81,9 @@ function renderPage() {
 
 describe('splitDescriptionMarkdown', () => {
   it('splits task text and criteria heading', () => {
-    const parsed = splitDescriptionMarkdown(baseAssignment.description_markdown);
+    const parsed = splitDescriptionMarkdown(
+      baseAssignment.description_markdown,
+    );
     expect(parsed.taskText).toContain('Напишите три SQL-запроса');
     expect(parsed.criteriaText).toContain('Верные результаты — 60 баллов');
   });
@@ -89,7 +98,10 @@ describe('splitDescriptionMarkdown', () => {
 describe('AssignmentPage', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    mockedGetCourse.mockResolvedValue({ title: 'Базы данных', role: 'student' });
+    mockedGetCourse.mockResolvedValue({
+      title: 'Базы данных',
+      role: 'student',
+    });
     mockedGetAssignmentData.mockResolvedValue({
       assignment: baseAssignment,
       targets: [],
@@ -174,6 +186,39 @@ describe('AssignmentPage', () => {
     expect(screen.getByRole('button', { name: 'Сдать работу' })).toBeDisabled();
   });
 
+  it('sends a question before submission and retains its request ID on retry', async () => {
+    vi.mocked(sendComment)
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValueOnce({
+        id: 1,
+        body: 'Вопрос',
+        first_name: 'Анна',
+        last_name: 'Орлова',
+        author_id: 'u1',
+        created_at: '2026-12-01T10:00:00Z',
+      });
+    renderPage();
+    const input = await screen.findByLabelText('Комментарий');
+    const send = screen.getByRole('button', { name: 'Отправить комментарий' });
+    expect(send).toBeDisabled();
+    await userEvent.type(input, 'Вопрос');
+    await userEvent.click(send);
+    expect(await screen.findByText(/Не удалось отправить/)).toBeVisible();
+    expect(input).toHaveValue('Вопрос');
+    await userEvent.click(send);
+    expect(await screen.findByText('Вопрос')).toBeVisible();
+    expect(input).toHaveValue('');
+    expect(vi.mocked(sendComment).mock.calls[0]).toEqual(
+      vi.mocked(sendComment).mock.calls[1],
+    );
+    expect(sendComment).toHaveBeenCalledWith(
+      '/assignments/a1/students/u1/comments',
+      'Вопрос',
+      expect.any(String),
+    );
+    expect(mockedUploadSubmission).not.toHaveBeenCalled();
+  });
+
   it('blocks file larger than 25 MB', async () => {
     renderPage();
     await screen.findByText('Лабораторная № 3. Запросы SQL');
@@ -184,9 +229,7 @@ describe('AssignmentPage', () => {
 
     await userEvent.upload(input, bigFile);
 
-    expect(
-      screen.getByText('Файл превышает лимит 25 МБ.'),
-    ).toBeInTheDocument();
+    expect(screen.getByText('Файл превышает лимит 25 МБ.')).toBeInTheDocument();
     expect(
       screen.queryByRole('button', { name: 'Сдать работу' }),
     ).not.toBeInTheDocument();
@@ -203,7 +246,7 @@ describe('AssignmentPage', () => {
     const file = new File(['ok'], 'lab3.zip', { type: 'application/zip' });
     await userEvent.upload(input, file);
     await userEvent.type(
-      screen.getByPlaceholderText('Добавьте комментарий к работе'),
+      screen.getByPlaceholderText('Добавьте комментарий'),
       'Мой комментарий',
     );
     await userEvent.click(screen.getByRole('button', { name: 'Сдать работу' }));
@@ -293,7 +336,9 @@ describe('AssignmentPage', () => {
 
     expect(await screen.findByText('Оценка: 90 / 100')).toBeInTheDocument();
     expect(screen.getByText('Работа уже оценена')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Заменить файл' })).toBeDisabled();
+    expect(
+      screen.getByRole('button', { name: 'Заменить файл' }),
+    ).toBeDisabled();
     expect(screen.getByText('Запросы верны.')).toBeInTheDocument();
   });
 
@@ -355,7 +400,10 @@ describe('AssignmentPage (Teacher Step 5)', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
-    mockedGetCourse.mockResolvedValue({ title: 'Базы данных', role: 'teacher' });
+    mockedGetCourse.mockResolvedValue({
+      title: 'Базы данных',
+      role: 'teacher',
+    });
     mockedGetAssignmentData.mockResolvedValue({
       assignment: baseAssignment,
       targets: [],
@@ -384,6 +432,21 @@ describe('AssignmentPage (Teacher Step 5)', () => {
     });
   });
 
+  it('opens the requested submission and student from the dashboard', async () => {
+    mockedGetTeacherSubmissions.mockResolvedValueOnce([
+      teacherStudents[1],
+      teacherStudents[0],
+    ]);
+    renderPage('/assignments/a1?submission=sub-1');
+    expect(
+      await screen.findByRole('button', { name: /Иван Петров/ }),
+    ).toBeVisible();
+    expect(mockedGetSubmissionData).toHaveBeenCalledWith(
+      'sub-1',
+      expect.any(AbortSignal),
+    );
+  });
+
   it('shows empty state when course has no students', async () => {
     mockedGetTeacherSubmissions.mockResolvedValueOnce([]);
     renderPage();
@@ -396,9 +459,11 @@ describe('AssignmentPage (Teacher Step 5)', () => {
     const toggle = await screen.findByRole('button', {
       name: 'Показать полное условие +',
     });
-    expect(screen.queryByText('Критерии оценивания')).not.toBeInTheDocument();
+    expect(screen.getByText('Критерии оценивания')).toBeVisible();
+    expect(screen.queryByText(/Напишите три SQL/)).toBeNull();
 
     await userEvent.click(toggle);
+    expect(screen.getByText(/Напишите три SQL/)).toBeVisible();
     expect(screen.getByText('Критерии оценивания')).toBeInTheDocument();
     expect(
       screen.getByRole('button', { name: 'Скрыть полное условие −' }),
@@ -409,14 +474,22 @@ describe('AssignmentPage (Teacher Step 5)', () => {
     renderPage();
     await screen.findByText('Решение лабораторной.');
 
+    await userEvent.click(screen.getByRole('button', { name: /Иван Петров/i }));
     await userEvent.click(
-      screen.getByRole('button', { name: /Петров Иван/i }),
-    );
-    await userEvent.click(
-      screen.getByRole('button', { name: /Сидорова Мария/i }),
+      screen.getByRole('button', { name: /Мария Сидорова/i }),
     );
 
     expect(await screen.findByText('Работа ещё не сдана')).toBeInTheDocument();
+    await userEvent.type(
+      screen.getByLabelText('Комментарий'),
+      'Есть вопросы?{Enter}',
+    );
+    expect(sendComment).toHaveBeenCalledWith(
+      '/assignments/a1/students/s-user-2/comments',
+      'Есть вопросы?',
+      expect.any(String),
+    );
+    expect(mockedGradeSubmission).not.toHaveBeenCalled();
     expect(
       screen.getByRole('button', { name: 'Сохранить оценку' }),
     ).toBeDisabled();
@@ -425,6 +498,7 @@ describe('AssignmentPage (Teacher Step 5)', () => {
   it('validates score range 0..max_score', async () => {
     renderPage();
     const scoreInput = await screen.findByLabelText(/Балл/);
+    await waitFor(() => expect(scoreInput).toBeEnabled());
     await userEvent.clear(scoreInput);
     await userEvent.type(scoreInput, '150');
     await userEvent.click(
@@ -437,7 +511,7 @@ describe('AssignmentPage (Teacher Step 5)', () => {
     expect(mockedGradeSubmission).not.toHaveBeenCalled();
   });
 
-  it('saves grade with feedback and shows confirmation', async () => {
+  it('saves grade without posting the unsent message', async () => {
     mockedGradeSubmission.mockResolvedValueOnce({
       id: 'sub-1',
       assignment_id: 'a1',
@@ -457,7 +531,8 @@ describe('AssignmentPage (Teacher Step 5)', () => {
 
     renderPage();
     const scoreInput = await screen.findByLabelText(/Балл/);
-    const feedbackInput = screen.getByLabelText('Комментарий к оценке');
+    await waitFor(() => expect(scoreInput).toBeEnabled());
+    const feedbackInput = screen.getByLabelText('Комментарий');
 
     await userEvent.type(scoreInput, '95');
     await userEvent.type(feedbackInput, 'Отличная работа!');
@@ -465,13 +540,12 @@ describe('AssignmentPage (Teacher Step 5)', () => {
       screen.getByRole('button', { name: 'Сохранить оценку' }),
     );
 
-    expect(
-      await screen.findByText('Оценка и комментарий сохранены.'),
-    ).toBeInTheDocument();
+    expect(await screen.findByText('Оценка сохранена.')).toBeInTheDocument();
     expect(mockedGradeSubmission).toHaveBeenCalledWith('sub-1', {
       score: 95,
-      feedback: 'Отличная работа!',
     });
+    expect(feedbackInput).toHaveValue('Отличная работа!');
+    expect(sendComment).not.toHaveBeenCalled();
   });
 
   it('preserves score and feedback on save failure and allows retry', async () => {
@@ -479,7 +553,8 @@ describe('AssignmentPage (Teacher Step 5)', () => {
 
     renderPage();
     const scoreInput = await screen.findByLabelText(/Балл/);
-    const feedbackInput = screen.getByLabelText('Комментарий к оценке');
+    await waitFor(() => expect(scoreInput).toBeEnabled());
+    const feedbackInput = screen.getByLabelText('Комментарий');
 
     await userEvent.type(scoreInput, '88');
     await userEvent.type(feedbackInput, 'Проверить третий запрос');
@@ -498,6 +573,7 @@ describe('AssignmentPage (Teacher Step 5)', () => {
   it('rejects decimal, negative, and out-of-range scores without calling API', async () => {
     renderPage();
     const scoreInput = await screen.findByLabelText(/Балл/);
+    await waitFor(() => expect(scoreInput).toBeEnabled());
     const saveBtn = screen.getByRole('button', { name: 'Сохранить оценку' });
 
     for (const invalid of ['9.5', '-1', '101']) {
@@ -515,15 +591,14 @@ describe('AssignmentPage (Teacher Step 5)', () => {
   it('does not reset draft score and feedback when re-selecting current student', async () => {
     renderPage();
     const scoreInput = await screen.findByLabelText(/Балл/);
-    const feedbackInput = screen.getByLabelText('Комментарий к оценке');
+    await waitFor(() => expect(scoreInput).toBeEnabled());
+    const feedbackInput = screen.getByLabelText('Комментарий');
 
     await userEvent.type(scoreInput, '77');
     await userEvent.type(feedbackInput, 'Черновик комментария');
 
-    await userEvent.click(
-      screen.getByRole('button', { name: /Петров Иван/i }),
-    );
-    const options = screen.getAllByRole('button', { name: /Петров Иван/i });
+    await userEvent.click(screen.getByRole('button', { name: /Иван Петров/i }));
+    const options = screen.getAllByRole('button', { name: /Иван Петров/i });
     await userEvent.click(options[options.length - 1]);
 
     expect(scoreInput).toHaveValue(77);
@@ -539,16 +614,15 @@ describe('AssignmentPage (Teacher Step 5)', () => {
 
     renderPage();
     const scoreInput = await screen.findByLabelText(/Балл/);
+    await waitFor(() => expect(scoreInput).toBeEnabled());
     await userEvent.type(scoreInput, '91');
     await userEvent.click(
       screen.getByRole('button', { name: 'Сохранить оценку' }),
     );
 
+    await userEvent.click(screen.getByRole('button', { name: /Иван Петров/i }));
     await userEvent.click(
-      screen.getByRole('button', { name: /Петров Иван/i }),
-    );
-    await userEvent.click(
-      screen.getByRole('button', { name: /Сидорова Мария/i }),
+      screen.getByRole('button', { name: /Мария Сидорова/i }),
     );
 
     resolveSave({
@@ -571,8 +645,6 @@ describe('AssignmentPage (Teacher Step 5)', () => {
     await waitFor(() => {
       expect(mockedGradeSubmission).toHaveBeenCalledTimes(1);
     });
-    expect(
-      screen.queryByText('Оценка и комментарий сохранены.'),
-    ).not.toBeInTheDocument();
+    expect(screen.queryByText('Оценка сохранена.')).not.toBeInTheDocument();
   });
 });

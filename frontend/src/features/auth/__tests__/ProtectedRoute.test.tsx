@@ -32,6 +32,7 @@ function makeAuthValue(
     user,
     isAuthenticated: status === 'authenticated',
     login: vi.fn(),
+    loginDemo: vi.fn(),
     logout: vi.fn(),
     checkSession: vi.fn(),
   };

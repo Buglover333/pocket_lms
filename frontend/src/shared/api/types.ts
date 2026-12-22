@@ -45,6 +45,12 @@ export interface UserProfile {
   updated_at: string | null;
 }
 
+export type DemoRole = 'teacher' | 'student';
+
+export interface DemoStartPayload {
+  role: DemoRole;
+}
+
 export interface SuccessResponse {
   ok: true;
 }

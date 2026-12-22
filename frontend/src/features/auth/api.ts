@@ -1,6 +1,7 @@
 import { apiClient } from '@/shared/api/http';
 import type {
   AuthResponse,
+  DemoStartPayload,
   LoginPayload,
   RegisterPayload,
   RegisterResponse,
@@ -15,6 +16,13 @@ export async function loginRequest(
   const response = await apiClient.post<AuthResponse>('/auth', payload, {
     params: deviceName ? { device_name: deviceName } : undefined,
   });
+  return response.data;
+}
+
+export async function demoStartRequest(
+  payload: DemoStartPayload,
+): Promise<AuthResponse> {
+  const response = await apiClient.post<AuthResponse>('/demo/start', payload);
   return response.data;
 }
 

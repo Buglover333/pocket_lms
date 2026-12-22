@@ -121,6 +121,7 @@ function renderDashboard(authOverrides: Partial<AuthContextValue> = {}) {
     user: mockUser,
     isAuthenticated: true,
     login: vi.fn(),
+    loginDemo: vi.fn(),
     logout: vi.fn().mockResolvedValue(undefined),
     checkSession: vi.fn().mockResolvedValue(mockUser),
     ...authOverrides,

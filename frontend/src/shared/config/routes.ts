@@ -3,6 +3,7 @@ export const ROUTES = {
   COURSE: '/courses/:courseId',
   ASSIGNMENT: '/assignments/:assignmentId',
   LOGIN: '/login',
+  DEMO: '/demo',
   REGISTER: '/register',
   RESET_PASSWORD: '/reset-password',
   FORBIDDEN: '/403',

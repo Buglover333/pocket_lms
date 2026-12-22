@@ -4,6 +4,7 @@ import { PublicOnlyRoute } from '@/features/auth/PublicOnlyRoute';
 import { AssignmentPlaceholderPage } from '@/pages/AssignmentPlaceholderPage';
 import { CoursePlaceholderPage } from '@/pages/CoursePlaceholderPage';
 import { DashboardPage } from '@/pages/DashboardPage';
+import { DemoPage } from '@/pages/DemoPage';
 import { ForbiddenPage } from '@/pages/ForbiddenPage';
 import { LoginPage } from '@/pages/LoginPage';
 import { NotFoundPage } from '@/pages/NotFoundPage';
@@ -19,6 +20,7 @@ export function AppRouter() {
         <Route path={ROUTES.REGISTER} element={<RegisterPage />} />
       </Route>
 
+      <Route path={ROUTES.DEMO} element={<DemoPage />} />
       <Route path={ROUTES.RESET_PASSWORD} element={<ResetPasswordPage />} />
 
       <Route element={<ProtectedRoute />}>

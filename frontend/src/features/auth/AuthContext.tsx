@@ -11,13 +11,14 @@ import {
 } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import {
+  demoStartRequest,
   getUserInfoRequest,
   loginRequest,
   logoutRequest,
 } from '@/features/auth/api';
 import { refreshSession } from '@/shared/api/http';
 import { tokenStore } from '@/shared/api/tokenStore';
-import type { LoginPayload, UserProfile } from '@/shared/api/types';
+import type { DemoRole, LoginPayload, UserProfile } from '@/shared/api/types';
 import { ROUTES } from '@/shared/config/routes';
 
 export type AuthStatus = 'loading' | 'authenticated' | 'unauthenticated';
@@ -27,6 +28,7 @@ export interface AuthContextValue {
   user: UserProfile | null;
   isAuthenticated: boolean;
   login: (payload: LoginPayload) => Promise<UserProfile>;
+  loginDemo: (role: DemoRole) => Promise<UserProfile>;
   logout: () => Promise<void>;
   checkSession: () => Promise<UserProfile | null>;
 }
@@ -98,6 +100,23 @@ export function AuthProvider({
     }
   }, []);
 
+  const loginDemo = useCallback(async (role: DemoRole): Promise<UserProfile> => {
+    const auth = await demoStartRequest({ role });
+    tokenStore.setSession(auth.access_token, auth.user_id, auth.session_id);
+
+    try {
+      const profile = await getUserInfoRequest(auth.user_id);
+      setUser(profile);
+      setStatus('authenticated');
+      return profile;
+    } catch (error) {
+      tokenStore.clearSession();
+      setUser(null);
+      setStatus('unauthenticated');
+      throw error;
+    }
+  }, []);
+
   const logout = useCallback((): Promise<void> => {
     if (activeLogoutPromiseRef.current) {
       return activeLogoutPromiseRef.current;
@@ -135,7 +154,8 @@ export function AuthProvider({
       setStatus('unauthenticated');
       if (
         pathnameRef.current !== ROUTES.LOGIN &&
-        pathnameRef.current !== ROUTES.REGISTER
+        pathnameRef.current !== ROUTES.REGISTER &&
+        pathnameRef.current !== ROUTES.DEMO
       ) {
         navigate(ROUTES.LOGIN, { replace: true });
       }
@@ -176,10 +196,11 @@ export function AuthProvider({
       user,
       isAuthenticated: status === 'authenticated',
       login,
+      loginDemo,
       logout,
       checkSession,
     }),
-    [status, user, login, logout, checkSession],
+    [status, user, login, loginDemo, logout, checkSession],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

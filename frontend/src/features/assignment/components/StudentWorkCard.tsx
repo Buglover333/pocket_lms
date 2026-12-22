@@ -4,10 +4,7 @@ import type {
   SubmissionFileResponse,
   SubmissionResponse,
 } from '@/features/assignment/types';
-import {
-  formatFileSize,
-  formatSubmittedAt,
-} from '@/features/assignment/utils';
+import { formatFileSize, formatSubmittedAt } from '@/features/assignment/utils';
 
 export type WorkViewState =
   | 'empty'
@@ -53,8 +50,7 @@ export function StudentWorkCard({
 }: StudentWorkCardProps) {
   const inputRef = useRef<HTMLInputElement>(null);
 
-  const isGraded =
-    submission?.status === 'graded' || submission?.score != null;
+  const isGraded = submission?.status === 'graded' || submission?.score != null;
   const hasSubmission = submission != null && !selectedFile;
   const primaryFile = submittedFiles[0] ?? null;
 
@@ -95,9 +91,9 @@ export function StudentWorkCard({
   return (
     <section
       aria-label="Ваша работа"
-      className="rounded-[18px] border border-border bg-card p-6 space-y-5"
+      className="rounded-[18px] border border-border bg-card p-6 space-y-[30px]"
     >
-      <h2 className="text-xl font-bold text-foreground">Ваша работа</h2>
+      <h2 className="text-[23px] font-bold text-foreground">Ваша работа</h2>
 
       <input
         ref={inputRef}
@@ -108,15 +104,15 @@ export function StudentWorkCard({
       />
 
       {viewState === 'empty' && (
-        <div className="space-y-5">
-          <p className="text-sm font-medium text-foreground">
+        <div className="space-y-[30px]">
+          <p className="text-base font-medium text-foreground">
             Один файл, до 25 МБ
           </p>
-          <div className="flex flex-col items-start gap-4">
+          <div className="flex flex-col items-start gap-[30px]">
             <Button
               type="button"
               variant="outline"
-              className="h-10 bg-card font-semibold text-secondary-foreground"
+              className="h-10 bg-card border-input shadow-none font-semibold text-secondary-foreground"
               onClick={openPicker}
             >
               Выбрать файл
@@ -133,8 +129,8 @@ export function StudentWorkCard({
       )}
 
       {viewState === 'file_selected' && selectedFile && (
-        <div className="space-y-5">
-          <p className="text-sm font-medium text-foreground">
+        <div className="space-y-[30px]">
+          <p className="text-base font-medium text-foreground">
             Один файл, до 25 МБ
           </p>
           <p className="break-words text-base font-bold text-foreground">
@@ -145,16 +141,20 @@ export function StudentWorkCard({
               {submitError}
             </p>
           )}
-          <div className="flex flex-col items-start gap-4">
+          <div className="flex flex-col items-start gap-[30px]">
             <Button
               type="button"
               variant="outline"
-              className="h-10 bg-card font-semibold text-secondary-foreground"
+              className="h-10 bg-card border-input shadow-none font-semibold text-secondary-foreground"
               onClick={openPicker}
             >
               Выбрать другой файл
             </Button>
-            <Button type="button" className="h-10 font-semibold" onClick={onSubmit}>
+            <Button
+              type="button"
+              className="h-10 font-semibold"
+              onClick={onSubmit}
+            >
               Сдать работу
             </Button>
           </div>
@@ -162,8 +162,8 @@ export function StudentWorkCard({
       )}
 
       {viewState === 'file_too_large' && selectedFile && (
-        <div className="space-y-5">
-          <p className="text-sm font-medium text-foreground">
+        <div className="space-y-[30px]">
+          <p className="text-base font-medium text-foreground">
             Один файл, до 25 МБ
           </p>
           <p className="break-words text-base font-bold text-foreground">
@@ -176,7 +176,7 @@ export function StudentWorkCard({
             <Button
               type="button"
               variant="outline"
-              className="h-10 bg-card font-semibold text-secondary-foreground"
+              className="h-10 bg-card border-input shadow-none font-semibold text-secondary-foreground"
               onClick={openPicker}
             >
               Выбрать другой файл
@@ -187,7 +187,7 @@ export function StudentWorkCard({
 
       {viewState === 'uploading' && selectedFile && (
         <div className="space-y-4">
-          <p className="text-sm font-medium text-foreground">
+          <p className="text-base font-medium text-foreground">
             Один файл, до 25 МБ
           </p>
           <p className="break-words text-base font-bold text-foreground">
@@ -206,32 +206,36 @@ export function StudentWorkCard({
               style={{ width: `${Math.max(10, uploadProgress)}%` }}
             />
           </div>
-          <p className="text-sm font-medium text-foreground">
+          <p className="text-base font-medium text-foreground">
             Сохраняем работу... {uploadProgress} %
           </p>
         </div>
       )}
 
       {viewState === 'network_error' && selectedFile && (
-        <div className="space-y-5">
-          <p className="text-sm font-medium text-foreground">
+        <div className="space-y-[30px]">
+          <p className="text-base font-medium text-foreground">
             Один файл, до 25 МБ
           </p>
           <p className="break-words text-base font-bold text-foreground">
             {selectedFile.name} · {formatFileSize(selectedFile.size)}
           </p>
-          <p role="alert" className="text-sm font-medium text-foreground">
+          <p role="alert" className="text-base font-medium text-foreground">
             {submitError ??
               'Связь прервалась. Файл сохранён для повторной отправки.'}
           </p>
           <div className="flex flex-wrap items-center gap-3">
-            <Button type="button" className="h-10 font-semibold" onClick={onSubmit}>
+            <Button
+              type="button"
+              className="h-10 font-semibold"
+              onClick={onSubmit}
+            >
               Повторить
             </Button>
             <Button
               type="button"
               variant="outline"
-              className="h-10 bg-card font-semibold text-secondary-foreground"
+              className="h-10 bg-card border-input shadow-none font-semibold text-secondary-foreground"
               onClick={openPicker}
             >
               Выбрать другой файл
@@ -241,7 +245,7 @@ export function StudentWorkCard({
       )}
 
       {viewState === 'submitted' && submission && (
-        <div className="space-y-5">
+        <div className="space-y-[30px]">
           {primaryFile ? (
             <button
               type="button"
@@ -277,7 +281,7 @@ export function StudentWorkCard({
             <Button
               type="button"
               variant="outline"
-              className="h-10 bg-card font-semibold text-secondary-foreground"
+              className="h-10 bg-card border-input shadow-none font-semibold text-secondary-foreground"
               onClick={openPicker}
             >
               Заменить файл
@@ -287,7 +291,7 @@ export function StudentWorkCard({
       )}
 
       {viewState === 'graded' && submission && (
-        <div className="space-y-5">
+        <div className="space-y-[30px]">
           {primaryFile ? (
             <button
               type="button"
@@ -323,11 +327,11 @@ export function StudentWorkCard({
               Заменить файл
             </Button>
           </div>
-          <p className="text-sm font-medium text-foreground">
+          <p className="text-base font-medium text-foreground">
             Работа уже оценена
           </p>
           {displayScore != null && (
-            <p className="text-xl font-bold text-foreground">
+            <p className="text-[23px] font-bold text-foreground">
               Оценка: {displayScore} / {maxScore}
             </p>
           )}

@@ -53,16 +53,10 @@ export async function getSubmissionData(
 export async function uploadSubmission(
   assignmentId: string,
   file: File,
-  answerText: string,
   onProgress?: (percent: number) => void,
 ): Promise<SubmissionDataResponse> {
   const formData = new FormData();
   formData.append('file', file);
-  const trimmed = answerText.trim();
-  if (trimmed) {
-    formData.append('answer_text', trimmed);
-  }
-
   const { data } = await apiClient.post<SubmissionDataResponse>(
     `/assignments/${encodeURIComponent(assignmentId)}/submit`,
     formData,

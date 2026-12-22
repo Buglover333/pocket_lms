@@ -62,7 +62,11 @@ class APIArchitectureTests(unittest.TestCase):
                 if isinstance(route, APIRoute):
                     self.assertEqual(route.endpoint.__module__, module.__name__)
                     openapi_path = re.sub(r":[^/}]+\}", "}", prefix + route.path)
-                    paths.add(openapi_path)
-                    count += 1
+                    for method in route.methods:
+                        paths.add((method.lower(), openapi_path))
+                        count += 1
         self.assertEqual(count, len(paths))
-        self.assertEqual(paths, set(app.openapi()["paths"]))
+        self.assertEqual(paths, {
+            (method, path) for path, methods in app.openapi()["paths"].items()
+            for method in methods
+        })

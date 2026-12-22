@@ -143,12 +143,28 @@ class AssignmentDataResponse(BaseModel):
     role: MemberRole | None = None
 
 
+class AssignmentCommentCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    body: str = Field(min_length=1, max_length=4000)
+    request_id: UUID
+
+
+class AssignmentComment(BaseModel):
+    id: int
+    author_id: UUID
+    first_name: str
+    last_name: str
+    body: str
+    created_at: datetime
+
+
 class CourseAssignmentItem(AssignmentResponse):
     """Элемент списка заданий курса; для студента содержит статус его сдачи и оценку."""
 
     submission_id: UUID | None = None
     submission_status: StudentSubmissionStatus | None = None
     score: int | float | None = None
+    student_count: int | None = None
     submitted_count: int | None = None
     ungraded_count: int | None = None
 

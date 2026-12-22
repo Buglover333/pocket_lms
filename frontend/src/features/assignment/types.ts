@@ -1,12 +1,7 @@
 export type AssignmentRole = 'owner' | 'teacher' | 'student';
 
 export type SubmissionStatus =
-  | 'draft'
-  | 'submitted'
-  | 'in_review'
-  | 'returned'
-  | 'graded'
-  | string;
+  'draft' | 'submitted' | 'in_review' | 'returned' | 'graded' | string;
 
 export interface AssignmentResponse {
   id: string;
@@ -97,5 +92,4 @@ export interface AssignmentStudentSubmissionItem {
 
 export interface GradeSubmissionPayload {
   score: number;
-  feedback: string | null;
 }

@@ -1,19 +1,14 @@
 import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { ArrowLeft, Copy } from 'lucide-react';
+import { Copy } from 'lucide-react';
 import { z } from 'zod';
 import { Button } from '@/components/ui/button';
 import { getCourse, type Course } from '@/features/course/api';
 import { CourseSection } from '@/features/course/CourseSection';
 import { Resource } from '@/features/course/Resource';
 import { ROUTES } from '@/shared/config/routes';
-import { Brand } from '@/shared/ui/Brand';
-
-const roles = {
-  owner: 'Владелец',
-  teacher: 'Преподаватель',
-  student: 'Студент',
-};
+import { useAuth } from '@/features/auth/AuthContext';
+import { DashboardHeader } from '@/features/dashboard/components/DashboardHeader';
 
 function InviteCode({ code }: { code: string }) {
   const [message, setMessage] = useState('');
@@ -48,6 +43,10 @@ function InviteCode({ code }: { code: string }) {
 }
 
 function CourseContent({ course, id }: { course: Course; id: string }) {
+  const [expanded, setExpanded] = useState(false);
+  const author = [course.author_first_name, course.author_last_name]
+    .filter(Boolean)
+    .join(' ');
   const owner = course.role === 'owner';
   const [activeTab, setActiveTab] = useState<'materials' | 'assignments'>(
     'assignments',
@@ -55,36 +54,68 @@ function CourseContent({ course, id }: { course: Course; id: string }) {
 
   return (
     <>
-      <div className="flex flex-wrap items-start justify-between gap-6">
-        <div className="min-w-0 max-w-3xl space-y-3">
-          {course.role && (
-            <span className="inline-block rounded-full bg-accent px-3 py-1 text-sm text-accent-foreground">
-              {roles[course.role]}
-            </span>
-          )}
-          <h1 className="text-3xl font-bold tracking-tight sm:text-4xl">
-            {course.title}
-          </h1>
-          {course.description && (
-            <p className="whitespace-pre-wrap">{course.description}</p>
+      <div className="space-y-4">
+        <nav
+          aria-label="Хлебные крошки"
+          className="text-[15px] text-muted-foreground"
+        >
+          <Link className="hover:underline" to={ROUTES.DASHBOARD}>
+            Мои курсы
+          </Link>
+          <span aria-hidden> / </span>
+          <span aria-current="page">{course.title}</span>
+        </nav>
+        <div className="flex flex-wrap items-start justify-between gap-6">
+          <div className="min-w-0 max-w-4xl space-y-3">
+            <h1 className="text-3xl font-extrabold tracking-tight sm:text-4xl">
+              {course.title}
+            </h1>
+            {author && (
+              <p className="text-[17px] font-medium text-muted-foreground">
+                Автор курса: {author}
+              </p>
+            )}
+            {course.description && (
+              <>
+                <p className="whitespace-pre-wrap text-[17px] font-medium">
+                  {!expanded && course.description.length > 150
+                    ? course.description.slice(0, 150) + '…'
+                    : course.description}
+                </p>
+                {course.description.length > 150 && (
+                  <Button
+                    variant="outline"
+                    aria-expanded={expanded}
+                    className="h-10 bg-card text-primary"
+                    onClick={() => setExpanded(!expanded)}
+                  >
+                    {expanded ? 'Свернуть описание' : 'Раскрыть описание'}
+                  </Button>
+                )}
+              </>
+            )}
+          </div>
+          {owner && course.invite_code && (
+            <InviteCode code={course.invite_code} />
           )}
         </div>
-        {owner && course.invite_code && (
-          <InviteCode code={course.invite_code} />
-        )}
       </div>
 
       <div
         role="tablist"
         aria-label="Разделы курса"
-        className="flex flex-wrap items-center gap-2"
+        className="flex flex-wrap items-center gap-3"
       >
         <Button
           type="button"
           role="tab"
           aria-selected={activeTab === 'materials'}
           variant={activeTab === 'materials' ? 'default' : 'outline'}
-          className={activeTab === 'materials' ? 'font-semibold' : 'bg-card font-semibold text-primary'}
+          className={
+            activeTab === 'materials'
+              ? 'h-10 font-semibold'
+              : 'h-10 bg-card font-semibold text-primary'
+          }
           onClick={() => setActiveTab('materials')}
         >
           Материалы
@@ -94,7 +125,11 @@ function CourseContent({ course, id }: { course: Course; id: string }) {
           role="tab"
           aria-selected={activeTab === 'assignments'}
           variant={activeTab === 'assignments' ? 'default' : 'outline'}
-          className={activeTab === 'assignments' ? 'font-semibold' : 'bg-card font-semibold text-primary'}
+          className={
+            activeTab === 'assignments'
+              ? 'h-10 font-semibold'
+              : 'h-10 bg-card font-semibold text-primary'
+          }
           onClick={() => setActiveTab('assignments')}
         >
           Задания
@@ -104,13 +139,20 @@ function CourseContent({ course, id }: { course: Course; id: string }) {
       {activeTab === 'materials' ? (
         <CourseSection key="materials" courseId={id} owner={owner} />
       ) : (
-        <CourseSection key="assignments" courseId={id} owner={owner} assignment />
+        <CourseSection
+          key="assignments"
+          courseId={id}
+          owner={owner}
+          assignment
+        />
       )}
     </>
   );
 }
 
 export function CoursePlaceholderPage() {
+  const { user, logout } = useAuth();
+  const [loggingOut, setLoggingOut] = useState(false);
   const { courseId = '' } = useParams();
 
   useEffect(() => {
@@ -119,23 +161,21 @@ export function CoursePlaceholderPage() {
 
   return (
     <>
-      <header className="border-b bg-header">
-        <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-3 px-5 py-5 sm:px-9 sm:py-8">
-          <Link
-            to={ROUTES.DASHBOARD}
-            className="inline-flex min-h-9 items-center gap-3 rounded-md outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
-          >
-            <Brand />
-          </Link>
-          <Button asChild variant="outline" className="bg-card">
-            <Link to={ROUTES.DASHBOARD}>
-              <ArrowLeft />
-              Вернуться к курсам
-            </Link>
-          </Button>
-        </div>
-      </header>
-      <main className="mx-auto grid max-w-[1440px] gap-8 px-5 py-8 wrap-anywhere sm:px-9">
+      <DashboardHeader
+        userFullName={[user?.first_name, user?.last_name]
+          .filter(Boolean)
+          .join(' ')}
+        isLoggingOut={loggingOut}
+        onLogout={async () => {
+          setLoggingOut(true);
+          try {
+            await logout();
+          } finally {
+            setLoggingOut(false);
+          }
+        }}
+      />
+      <main className="mx-auto grid max-w-[1440px] gap-6 px-5 py-10 wrap-anywhere sm:px-11">
         {z.guid().safeParse(courseId).success ? (
           <Resource
             key={courseId}
@@ -146,7 +186,9 @@ export function CoursePlaceholderPage() {
               if (status === 403) {
                 return (
                   <div className="mx-auto w-full max-w-sm space-y-4 rounded-lg border bg-card p-6 text-center">
-                    <h1 className="text-2xl font-semibold">403 — Нет доступа</h1>
+                    <h1 className="text-2xl font-semibold">
+                      403 — Нет доступа
+                    </h1>
                     <p className="text-sm text-muted-foreground">
                       У вас недостаточно прав для просмотра этого курса.
                     </p>

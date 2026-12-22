@@ -1,32 +1,83 @@
 import { useState } from 'react';
 import { generatePath, Link } from 'react-router-dom';
-import { ChevronRight, ClipboardList, FileText } from 'lucide-react';
+import { ArrowRight } from 'lucide-react';
 import {
   Dialog,
   DialogContent,
   DialogTitle,
   DialogTrigger,
 } from '@/components/ui/dialog';
+import { formatAssignmentDeadline } from '@/features/assignment/utils';
 import { ROUTES } from '@/shared/config/routes';
 import {
   getAssignments,
   getMaterial,
   getMaterials,
   type Material,
+  type Assignment,
 } from './api';
 import { CreateDialog } from './CreateDialog';
 import { Resource } from './Resource';
 
 const row =
-  'flex w-full items-center gap-3 rounded-md p-3 text-left hover:bg-accent focus-visible:outline-ring';
+  'flex w-full items-center gap-3 rounded-[18px] border bg-card px-5 py-3.5 text-left hover:border-primary focus-visible:outline-ring';
+
+function progress(item: Assignment) {
+  if (item.submitted_count != null) {
+    const total = item.student_count == null ? '' : ' из ' + item.student_count;
+    const pending = item.ungraded_count;
+    const info = pending
+      ? ' · Проверить: ' + pending
+      : pending === 0 && item.submitted_count > 0
+        ? ' · Все сданные работы проверены'
+        : '';
+    return 'Сдали: ' + item.submitted_count + total + info;
+  }
+  if (item.score != null)
+    return 'Оценено · ' + item.score + '/' + item.max_score;
+  switch (item.submission_status) {
+    case 'not_submitted':
+      return 'Не сдано';
+    case 'draft':
+      return 'Черновик';
+    case 'submitted':
+    case 'in_review':
+      return 'Сдано · На проверке';
+    case 'returned':
+      return 'На доработке';
+    case 'graded':
+      return 'Оценено';
+    default:
+      return '';
+  }
+}
+
+function materialSummary(item: Material) {
+  const parts = new Set<string>();
+  if (item.content_markdown?.trim()) parts.add('Текст');
+  for (const file of item.files ?? []) {
+    if (file.file_type === 'link') parts.add('Ссылка');
+    else if (
+      file.mime_type === 'application/pdf' ||
+      file.file_name?.toLowerCase().endsWith('.pdf')
+    )
+      parts.add('Файл PDF');
+    else parts.add('Файл');
+  }
+  return [...parts].join(' · ') || 'Открыть материал';
+}
 
 function MaterialRow({ item }: { item: Material }) {
   return (
     <Dialog>
       <DialogTrigger className={row}>
-        <FileText className="size-5 shrink-0 text-primary" aria-hidden />
-        <span className="flex-1 font-semibold">{item.title}</span>
-        <ChevronRight className="size-4 shrink-0" aria-hidden />
+        <span className="grid gap-1">
+          <span className="text-xl font-bold">{item.title}</span>
+          <span className="flex items-center gap-3">
+            {materialSummary(item)}
+            <ArrowRight className="size-4" aria-hidden />
+          </span>
+        </span>
       </DialogTrigger>
       <DialogContent
         aria-describedby={undefined}
@@ -84,12 +135,8 @@ export function CourseSection({ courseId, owner, assignment = false }: Props) {
     </p>
   );
   return (
-    <section
-      aria-label={title}
-      className="min-w-0 rounded-lg border bg-card p-5 sm:p-6"
-    >
-      <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
-        <h2 className="text-2xl font-bold">{title}</h2>
+    <section aria-label={title} className="min-w-0">
+      <div className="flex justify-end">
         {owner && (
           <CreateDialog
             courseId={courseId}
@@ -112,7 +159,7 @@ export function CourseSection({ courseId, owner, assignment = false }: Props) {
         >
           {(items) =>
             items.length ? (
-              <ul className="divide-y">
+              <ul className={owner ? 'mt-4 grid gap-4' : 'grid gap-4'}>
                 {items.map((item) => (
                   <li key={item.id}>
                     <Link
@@ -121,23 +168,18 @@ export function CourseSection({ courseId, owner, assignment = false }: Props) {
                         assignmentId: item.id,
                       })}
                     >
-                      <ClipboardList
-                        className="size-5 shrink-0 text-primary"
-                        aria-hidden
-                      />
-                      <span className="grid flex-1 gap-1">
-                        <span className="font-semibold">{item.title}</span>
-                        <span className="text-sm text-muted-foreground">
-                          {item.due_date
-                            ? 'Сдать до ' +
-                              new Date(item.due_date).toLocaleString('ru-RU', {
-                                dateStyle: 'medium',
-                                timeStyle: 'short',
-                              })
-                            : 'Без срока сдачи'}
+                      <span className="grid gap-1">
+                        <span className="text-xl font-bold">{item.title}</span>
+                        <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                          <span className="font-semibold">
+                            {progress(item)}
+                          </span>
+                          <span className="text-muted-foreground">
+                            {formatAssignmentDeadline(item.due_date)}
+                          </span>
+                          <ArrowRight className="size-4" aria-hidden />
                         </span>
                       </span>
-                      <ChevronRight className="size-4 shrink-0" aria-hidden />
                     </Link>
                   </li>
                 ))}
@@ -156,7 +198,7 @@ export function CourseSection({ courseId, owner, assignment = false }: Props) {
         >
           {({ items }) =>
             items.length ? (
-              <ul className="divide-y">
+              <ul className={owner ? 'mt-4 grid gap-4' : 'grid gap-4'}>
                 {items.map((item) => (
                   <li key={item.id}>
                     <MaterialRow item={item} />

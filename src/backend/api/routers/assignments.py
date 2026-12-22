@@ -21,6 +21,8 @@ from backend.api.dependencies import (
 from backend.api.errors import PROTECTED_ERRORS
 from backend.db import methods
 from backend.schemas.api import (
+    AssignmentComment,
+    AssignmentCommentCreate,
     AssignmentDataResponse,
     CourseAssignmentItem,
     DeadlineItem,
@@ -293,3 +295,52 @@ async def get_deadlines(
         only_unsubmitted=only_unsubmitted,
         role=role,
     )
+
+
+async def _check_thread(conn, user, assignment_id, student_id):
+    assignment, material, _ = await assignment_access(conn, user, assignment_id)
+    course_id = assignment.get("discipline_id") or material["discipline_id"]
+    if student_id != user["id"]:
+        role = await resolve_course_role(conn, user["id"], course_id)
+        if role not in ("owner", "teacher"):
+            raise HTTPException(403, "Нет доступа к переписке")
+    if not await methods.is_assignment_student(conn, assignment_id, course_id, student_id):
+        raise HTTPException(403, "Нет доступа к переписке")
+
+
+@router.get(
+    "/assignments/{assignment_id}/students/{student_id}/comments",
+    response_model=list[AssignmentComment],
+    summary="Последние 50 сообщений по заданию в порядке отправки",
+)
+async def list_comments(
+    assignment_id: UUID,
+    student_id: UUID,
+    user: AuthUser,
+    conn: Connection,
+    before: int | None = Query(None, gt=0, le=9223372036854775807),
+):
+    await _check_thread(conn, user, assignment_id, student_id)
+    return await methods.get_assignment_comments(conn, assignment_id, student_id, before)
+
+
+@router.post(
+    "/assignments/{assignment_id}/students/{student_id}/comments",
+    response_model=AssignmentComment,
+    status_code=201,
+    summary="Отправить сообщение по заданию независимо от сдачи и оценки",
+)
+async def send_comment(
+    assignment_id: UUID,
+    student_id: UUID,
+    data: AssignmentCommentCreate,
+    user: AuthUser,
+    conn: Connection,
+):
+    await _check_thread(conn, user, assignment_id, student_id)
+    comment = await methods.add_assignment_comment(
+        conn, assignment_id, student_id, user["id"], data
+    )
+    if comment["body"] != data.body:
+        raise HTTPException(409, "Идентификатор сообщения уже использован")
+    return comment

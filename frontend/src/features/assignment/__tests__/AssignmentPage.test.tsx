@@ -111,6 +111,58 @@ describe('AssignmentPage', () => {
     ).toBeInTheDocument();
   });
 
+  it('shows submission load error instead of empty form and retries', async () => {
+    mockedGetSubmissions.mockRejectedValueOnce(new Error('network fail'));
+    renderPage();
+
+    expect(
+      await screen.findByText('Не удалось загрузить информацию о работе'),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: 'Сдать работу' }),
+    ).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Повторить' }));
+    expect(
+      await screen.findByRole('button', { name: 'Сдать работу' }),
+    ).toBeDisabled();
+  });
+
+  it('shows submission load error when submission details fail and retries', async () => {
+    const sub = {
+      id: 's1',
+      assignment_id: 'a1',
+      team_id: null,
+      submitted_by: 'u1',
+      status: 'submitted',
+      attempt_number: 1,
+      answer_text: 'Ответ студента',
+      submitted_at: '2026-12-10T11:32:00Z',
+      is_late: false,
+      updated_at: null,
+      score: null,
+      feedback: null,
+      grader_id: null,
+      graded_at: null,
+    };
+    mockedGetSubmissions.mockResolvedValue({ items: [sub] });
+    mockedGetSubmissionData
+      .mockRejectedValueOnce(new Error('details fail'))
+      .mockResolvedValueOnce({ submission: sub, files: [] });
+
+    renderPage();
+
+    expect(
+      await screen.findByText('Не удалось загрузить информацию о работе'),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: 'Сдать работу' }),
+    ).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Повторить' }));
+    expect(await screen.findByText('Ответ студента')).toBeInTheDocument();
+  });
+
   it('renders before-submission state with parsed criteria and disabled submit', async () => {
     renderPage();
 
